@@ -30,9 +30,11 @@ conda activate gare-copilot
 pip install -e ".[notebooks,dev]"
 pytest -q                 # fast tests, no data needed
 
-gare-data plan            # what will be downloaded
-gare-data fetch           # about 8 GB, one file at a time (can be restarted)
-gare-data build           # clean tables in data/clean/
+# ANAC's portal blocks scripts, so the zips are downloaded in a browser, in 5 batches:
+open docs/download_links.html                    # click the links of one batch
+gare-data import ~/Downloads --delete-after      # convert that batch, delete its zips
+# ...repeat for each batch, then:
+gare-data build                                  # clean tables in data/clean/
 ```
 
 Then open `notebooks/01_explore_data.ipynb` in VS Code with the `gare-copilot` kernel.
@@ -40,7 +42,7 @@ Then open `notebooks/01_explore_data.ipynb` in VS Code with the `gare-copilot` k
 ## Data pipeline
 
 ```
-ANAC portal API ──► list of monthly CSV zips ──► download one zip ──► stream CSV ──► Parquet (text columns)
+browser download (portal blocks scripts) ──► monthly CSV zips ──► stream CSV ──► Parquet (text columns)
                                                          │                                │
                                                     delete zip                            ▼
                          DuckDB: keep newest version of each CIG/award, set types, 2024+ only
@@ -49,6 +51,8 @@ ANAC portal API ──► list of monthly CSV zips ──► download one zip �
                          data/clean/lotti.parquet · aggiudicazioni.parquet · partecipanti.parquet
 ```
 
+- **Browser download:** the portal's web firewall rejects scripts ("Request Rejected"), so we don't scrape it; the
+  same open files are downloaded in a browser and `gare-data import` converts them.
 - **CSV, not OCDS JSON:** same fields, about 30x smaller (OCDS is ~3.2 GB per month).
 - **Never unzipped to disk:** the CSV is read in 16 MB blocks straight from the zip.
 - **Newest version wins:** a lot can appear in the yearly snapshot and again in later monthly updates.

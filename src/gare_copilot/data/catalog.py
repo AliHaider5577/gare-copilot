@@ -81,8 +81,13 @@ def select_resources(dataset: str, package_json: dict, delta_from: int = DELTA_F
 def fetch_package(package: str, session: requests.Session | None = None) -> dict:
     s = session or requests.Session()
     resp = s.get(API, params={"id": package}, headers=HEADERS, timeout=60)
-    resp.raise_for_status()
-    data = resp.json()
+    try:
+        data = resp.json()
+    except ValueError:
+        raise RuntimeError(
+            f"ANAC portal did not return JSON for package {package!r} (HTTP {resp.status_code}, "
+            f"content-type {resp.headers.get('content-type')!r}). Start of the answer:\n{resp.text[:400]}"
+        ) from None
     if not data.get("success"):
         raise RuntimeError(f"ANAC portal returned an error for package {package}: {data.get('error')}")
     return data

@@ -46,3 +46,10 @@ two versions of the same lot.
 ANAC data is CC BY-SA 4.0: free to use with credit, and anything we share that is built from it must keep the same
 licence. So the code is MIT, the data stays out of git, and any published processed data is CC BY-SA with credit
 to ANAC. The portal labels the OCDS files CC BY but the files themselves say CC BY-SA, so we follow the stricter one.
+
+### 10. Why download in the browser instead of a script?
+The ANAC portal is behind a web firewall (F5) that answers scripts with "Request Rejected", while browsers get the
+files. We could fake a browser's headers, but deliberately getting around a site's bot protection is not
+something to do, even for open data. So the code supports both: `gare-data fetch` for direct download where it's
+allowed, and `gare-data import` for zips downloaded by hand. The file name tells the code which dataset it is and
+how new it is. Real data projects often have this kind of obstacle; adapting the pipeline is part of the job.

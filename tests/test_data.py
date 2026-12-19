@@ -7,6 +7,7 @@ import duckdb
 from gare_copilot.data.build import build
 from gare_copilot.data.catalog import Resource, select_resources
 from gare_copilot.data.convert import zip_to_parquet
+from gare_copilot.data.local import resource_from_file, scan
 
 CIG_HEADER = ('"cig";"numero_gara";"oggetto_gara";"importo_complessivo_gara";"n_lotti_componenti";"oggetto_lotto";'
               '"importo_lotto";"oggetto_principale_contratto";"stato";"settore";"luogo_istat";"provincia";'
@@ -94,3 +95,17 @@ def test_build_keeps_latest_version_and_recent_years(tmp_path):
     assert lot[0] == "NUOVO TITOLO" and lot[1] == 1200.0 and str(lot[2]) == "2025-03-01" and lot[3] == 2025
     agg = con.execute(f"SELECT ribasso, n_offerenti FROM '{clean}/aggiudicazioni.parquet'").fetchone()
     assert agg == (12.5, 4)
+
+
+def test_resource_from_browser_downloads(tmp_path):
+    names = ["cig_csv_2025_01.zip", "20261201-cig_csv.zip", "aggiudicazioni_csv.zip",
+             "20260401-partecipanti_csv (1).zip", "aggiudicazioni_json.zip", "notes.txt"]
+    for n in names:
+        (tmp_path / n).write_bytes(b"x")
+    found, ignored = scan(tmp_path)
+    got = {(r.dataset, r.name, r.order) for _, r in found}
+    assert got == {("cig", "cig_csv_2025_01", 20260116), ("cig", "20261201-cig_csv", 20261201),
+                   ("aggiudicazioni", "aggiudicazioni_csv", 20260115),
+                   ("partecipanti", "20260401-partecipanti_csv", 20260401)}
+    assert {p.name for p in ignored} == {"aggiudicazioni_json.zip", "notes.txt"}
+    assert resource_from_file(tmp_path / "notes.txt") is None

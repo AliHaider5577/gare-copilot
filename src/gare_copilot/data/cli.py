@@ -1,11 +1,15 @@
-"""Command line: download ANAC data and build the clean tables.
+"""Command line: get ANAC data and build the clean tables.
 
-    gare-data plan                 # list the files that would be downloaded, with sizes
-    gare-data fetch                # download + convert every file, one at a time (zips deleted after)
-    gare-data fetch --only cig     # just one dataset (cig, aggiudicazioni, partecipanti)
-    gare-data build                # deduplicate and type the data -> data/clean/*.parquet
+The ANAC portal blocks scripts with a web firewall, so the normal path is:
+    1. open docs/download_links.html in your browser and download a batch of zips (to ~/Downloads)
+    2. gare-data import ~/Downloads --delete-after     # convert them; zips deleted after conversion
+    3. repeat for the next batch, then:
+    gare-data build                                     # deduplicate and type -> data/clean/*.parquet
 
-Run it again any time: files already converted are skipped, so a broken connection only costs the current file.
+Direct download (works only if the portal lets scripts through, e.g. from another network):
+    gare-data plan / gare-data fetch [--only cig]
+
+Files already converted are skipped, so you can run any command again safely.
 """
 
 from __future__ import annotations
@@ -13,6 +17,7 @@ from __future__ import annotations
 import argparse
 import shutil
 import sys
+from pathlib import Path
 
 from tqdm import tqdm
 
@@ -20,6 +25,7 @@ from ..paths import CLEAN, PARQUET, RAW
 from .build import build
 from .catalog import DATASETS, plan
 from .convert import download, zip_to_parquet
+from .local import scan
 
 
 def _fmt_mb(b):
@@ -63,6 +69,35 @@ def cmd_fetch(args) -> None:
     print("\nAll files converted. Next: gare-data build")
 
 
+def cmd_import(args) -> None:
+    folder = args.folder.expanduser()
+    found, _ignored = scan(folder)
+    if not found:
+        print(f"No ANAC CSV zips found in {folder}. Download them from docs/download_links.html first.")
+        sys.exit(1)
+    failed = []
+    for i, (path, r) in enumerate(found, 1):
+        out = PARQUET / r.dataset / f"{r.name}.parquet"
+        if out.exists():
+            print(f"[{i}/{len(found)}] {path.name}: already converted, skipping")
+            continue
+        print(f"[{i}/{len(found)}] {path.name} ({r.size / 1e6:,.0f} MB) -> {r.dataset}")
+        try:
+            rep = zip_to_parquet(path, out, r)
+            print(f"  {rep['rows']:,} rows kept, {rep['dropped_old_rows']:,} pre-2024 rows dropped, "
+                  f"{rep['skipped_rows']} broken rows skipped, {rep['parquet_mb']} MB, {rep['seconds']} s")
+            if args.delete_after:
+                path.unlink()
+        except Exception as e:
+            print(f"  FAILED: {e}  (if the browser download was cut off, download this file again)")
+            failed.append(path.name)
+    free = shutil.disk_usage(PARQUET).free if PARQUET.exists() else shutil.disk_usage(".").free
+    print(f"\nDone. Free disk space: {free / 1e9:.1f} GB")
+    if failed:
+        print("Failed:", ", ".join(failed))
+        sys.exit(1)
+
+
 def cmd_build(args) -> None:
     build(memory_limit=args.memory)
     print(f"\nClean tables in {CLEAN}")
@@ -76,10 +111,13 @@ def main(argv=None) -> None:
         s.add_argument("--only", nargs="+", choices=list(DATASETS), help="limit to these datasets")
         if name == "fetch":
             s.add_argument("--keep-zips", action="store_true", help="don't delete zips after conversion")
+    im = sub.add_parser("import", help="convert ANAC zips downloaded in a browser")
+    im.add_argument("folder", type=Path, nargs="?", default=Path("~/Downloads"), help="folder with the zips (default ~/Downloads)")
+    im.add_argument("--delete-after", action="store_true", help="delete each zip after it is converted (saves disk)")
     b = sub.add_parser("build")
     b.add_argument("--memory", default="3GB", help="DuckDB memory limit (default 3GB, fine on an 8 GB Mac)")
     args = p.parse_args(argv)
-    {"plan": cmd_plan, "fetch": cmd_fetch, "build": cmd_build}[args.cmd](args)
+    {"plan": cmd_plan, "fetch": cmd_fetch, "import": cmd_import, "build": cmd_build}[args.cmd](args)
 
 
 if __name__ == "__main__":

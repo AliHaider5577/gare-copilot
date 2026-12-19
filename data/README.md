@@ -17,13 +17,13 @@ Any processed data shared from this project must keep the same licence and credi
 
 ## How to get it
 
-```bash
-gare-data plan     # shows the files and total size (about 8 GB to download, processed one at a time)
-gare-data fetch    # download + convert to Parquet; zips are deleted after each file
-gare-data build    # clean tables in data/clean/ (about 1-2 GB)
-```
+The portal's web firewall rejects scripts (curl, Python) with "Request Rejected", so download in a browser:
 
-`fetch` can be stopped and restarted: finished files are skipped.
+1. Open `docs/download_links.html` and click the links of one batch (5 batches, 8.1 GB in total).
+2. `gare-data import ~/Downloads --delete-after` converts them to Parquet and deletes the zips.
+3. Repeat for each batch, then `gare-data build` (clean tables, about 1-2 GB).
+
+Any step can be run again: finished files are skipped.
 
 Folders created:
 - `raw/`: the zip being downloaded (empty when done)
