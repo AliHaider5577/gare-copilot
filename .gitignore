@@ -1,0 +1,10 @@
+# ANAC data is licensed (CC BY-SA 4.0) and large: never commit it
+data/*
+!data/README.md
+results/*.parquet
+.venv/
+__pycache__/
+*.egg-info/
+.ipynb_checkpoints/
+.DS_Store
+.env

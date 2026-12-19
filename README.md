@@ -1,0 +1,77 @@
+# Gare Copilot
+
+**A bilingual (Italian / English) AI assistant for Italian public tenders, built on ANAC open data.**
+
+> Work in progress. Step 1 (data check and gap report) and step 2 (data pipeline and exploration) are done.
+
+Italian public bodies publish hundreds of thousands of tenders a year. Small companies struggle to find the right
+ones, judge whether they can win, and understand the rules. Gare Copilot will:
+
+1. **Match** open tenders to a company profile, in Italian or English.
+2. **Estimate** the likely winning discount and number of bidders, learned from past awards, compared with baselines.
+3. **Explain the rules** with answers from the procurement code (D.Lgs. 36/2023), citing the article.
+4. **Answer open questions** with a tool-using agent over the data (read-only SQL).
+
+Everything is measured, and it runs on an 8 GB MacBook with free tools.
+
+## Why this project
+
+See [`docs/01_data_and_gap_report.md`](docs/01_data_and_gap_report.md). In short: the closest open-source tool
+(BandiRadar) matches tenders but can't predict discounts or bidders and gives only national statistics, because it
+uses ANAC's OCDS feed. ANAC's award files contain both the discount and the number of bidding companies, and the
+tender files contain the province, so we can do both.
+
+## Quick start (macOS)
+
+```bash
+cd ~/Projects/gare-copilot
+conda create -n gare-copilot python=3.11 -y
+conda activate gare-copilot
+pip install -e ".[notebooks,dev]"
+pytest -q                 # fast tests, no data needed
+
+gare-data plan            # what will be downloaded
+gare-data fetch           # about 8 GB, one file at a time (can be restarted)
+gare-data build           # clean tables in data/clean/
+```
+
+Then open `notebooks/01_explore_data.ipynb` in VS Code with the `gare-copilot` kernel.
+
+## Data pipeline
+
+```
+ANAC portal API ──► list of monthly CSV zips ──► download one zip ──► stream CSV ──► Parquet (text columns)
+                                                         │                                │
+                                                    delete zip                            ▼
+                         DuckDB: keep newest version of each CIG/award, set types, 2024+ only
+                                                         │
+                                                         ▼
+                         data/clean/lotti.parquet · aggiudicazioni.parquet · partecipanti.parquet
+```
+
+- **CSV, not OCDS JSON:** same fields, about 30x smaller (OCDS is ~3.2 GB per month).
+- **Never unzipped to disk:** the CSV is read in 16 MB blocks straight from the zip.
+- **Newest version wins:** a lot can appear in the yearly snapshot and again in later monthly updates.
+- **From 2024:** the new procurement code (D.Lgs. 36/2023) applies from July 2023.
+
+## Roadmap
+
+- [x] Step 1: data check, licences, gap report
+- [x] Step 2: data pipeline (`gare-data`), tests, notebook 01 (data exploration)
+- [ ] Notebook 02: tender matching (Italian/English), labelled test set, precision@5
+- [ ] Notebook 03: discount and bidder prediction (LightGBM vs baselines, time-based split)
+- [ ] Notebook 04: RAG over the procurement code with checked citations, bilingual
+- [ ] Notebook 05: agent (tools + read-only SQL), evaluation
+- [ ] Gradio app (IT/EN), Docker, demo
+
+## Data and licences
+
+- Code: MIT.
+- Tender data: **ANAC, CC BY-SA 4.0**. Not stored in this repository; see [`data/README.md`](data/README.md).
+- Procurement code text (later step): **Normattiva**, CC BY 4.0 from 1 Jan 2026, credited to Presidenza del
+  Consiglio dei ministri and Istituto Poligrafico e Zecca dello Stato. Normattiva texts are not official; the
+  Gazzetta Ufficiale prevails.
+
+## Author
+
+Ali Haider, MSc Computer Engineering, University of Verona.
