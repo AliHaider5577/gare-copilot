@@ -1,0 +1,103 @@
+"""Italian-aware text helpers and a fast BM25 keyword index.
+
+Tender titles are Italian, uppercase, full of abbreviations and legal phrases ("AFFIDAMENTO DEL SERVIZIO DI...").
+Keyword search needs three small steps to work on them:
+1. remove accents (CAPACITÀ -> capacita) and lowercase,
+2. drop very common words: Italian grammar words plus procurement boilerplate that appears in every title,
+3. a light stemmer that cuts the last vowel, so servizio / servizi -> serviz and manutenzione / manutenzioni ->
+   manutenzion. Crude, but it joins singular and plural, which is most of what matters for titles.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+import unicodedata
+from collections import Counter, defaultdict
+
+import numpy as np
+
+STOP_IT = set("""
+a ad al allo ai agli alla alle anche che chi ci col con contro cui da dal dallo dai dagli dalla dalle de dei del
+dell della delle dello degli di e ed fra gli i il in la le lo ma ne nel nello nei negli nella nelle non o od per
+piu po se senza si sia su sul sullo sui sugli sulla sulle tra un una uno questo questa quello quella cosi come
+affidamento affidamenti procedura procedure gara gare lotto lotti servizio servizi fornitura forniture lavori
+lavoro appalto appalti anno anni periodo mesi mese durata ai sensi art comma lett lettera dlgs d lgs n nr
+relativo relativa relativi relative presso diretto diretta aperta negoziata cig cup euro iva oltre ente comune
+""".split())
+STOP_EN = set("""a an the and or of to in on at for with is are we our you your us provide provides offer offers
+company companies public bodies body including also such as from by all any other""".split())
+STOP = STOP_IT | STOP_EN
+
+_word = re.compile(r"[a-z0-9]+")
+
+
+def fold(text: str) -> str:
+    """Lowercase and remove accents."""
+    text = unicodedata.normalize("NFKD", text or "")
+    return "".join(c for c in text if not unicodedata.combining(c)).lower()
+
+
+def stem(w: str) -> str:
+    return w[:-1] if len(w) > 4 and w[-1] in "aeio" else w
+
+
+def tokenize(text: str) -> list[str]:
+    return [stem(w) for w in _word.findall(fold(text)) if w not in STOP and len(w) > 1]
+
+
+class BM25Index:
+    """BM25 with an inverted index: a query only touches the documents that contain its words,
+    so searching 100k titles takes milliseconds instead of a loop over every document."""
+
+    def __init__(self, docs: list[str], k1: float = 1.2, b: float = 0.75):
+        self.k1, self.b = k1, b
+        self.n = len(docs)
+        self.postings: dict[str, list[tuple[int, int]]] = defaultdict(list)
+        lengths = np.zeros(self.n, dtype=np.float32)
+        for i, d in enumerate(docs):
+            toks = tokenize(d)
+            lengths[i] = len(toks)
+            for w, f in Counter(toks).items():
+                self.postings[w].append((i, f))
+        self.norm = self.k1 * (1 - self.b + self.b * lengths / max(lengths.mean(), 1e-9))
+        self.idf = {w: math.log(1 + (self.n - len(p) + 0.5) / (len(p) + 0.5)) for w, p in self.postings.items()}
+
+    def scores(self, query: str) -> np.ndarray:
+        s = np.zeros(self.n, dtype=np.float32)
+        for w in set(tokenize(query)):
+            p = self.postings.get(w)
+            if not p:
+                continue
+            idx = np.fromiter((i for i, _ in p), dtype=np.int64, count=len(p))
+            tf = np.fromiter((f for _, f in p), dtype=np.float32, count=len(p))
+            s[idx] += self.idf[w] * tf * (self.k1 + 1) / (tf + self.norm[idx])
+        return s
+
+
+_IT_HINTS = set("di della delle dei per con il lo la gli le un una e ed nel nella sono siamo offriamo forniamo impresa servizi".split())
+_EN_HINTS = set("the of and for with we our a an to is are provide supply company services".split())
+
+
+def detect_lang(text: str) -> str:
+    """'it' or 'en' from common function words: enough to route a one-sentence profile, no library needed."""
+    words = _word.findall(fold(text))
+    it = sum(w in _IT_HINTS for w in words)
+    en = sum(w in _EN_HINTS for w in words)
+    return "en" if en > it else "it"
+
+
+def rrf(rankings: list[np.ndarray], k: int = 60, n: int | None = None) -> np.ndarray:
+    """Reciprocal Rank Fusion of several rankings (each an array of document indices, best first).
+    Returns a score per document; only ranks matter, so scales of the original scores don't."""
+    n = n or (max(int(r.max()) for r in rankings if len(r)) + 1)
+    out = np.zeros(n, dtype=np.float32)
+    for r in rankings:
+        out[r] += 1.0 / (k + np.arange(1, len(r) + 1))
+    return out
+
+
+def top_k(scores: np.ndarray, k: int) -> np.ndarray:
+    k = min(k, len(scores))
+    idx = np.argpartition(-scores, k - 1)[:k]
+    return idx[np.argsort(-scores[idx], kind="stable")]

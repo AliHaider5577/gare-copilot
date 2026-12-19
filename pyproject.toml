@@ -18,6 +18,7 @@ dependencies = [
 gare-data = "gare_copilot.data.cli:main"
 
 [project.optional-dependencies]
+ml = ["sentence-transformers>=3", "torch>=2.2"]
 notebooks = ["jupyter", "ipykernel", "nbformat"]
 dev = ["pytest", "ruff"]
 

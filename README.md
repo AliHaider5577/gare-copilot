@@ -2,7 +2,7 @@
 
 **A bilingual (Italian / English) AI assistant for Italian public tenders, built on ANAC open data.**
 
-> Work in progress. Step 1 (data check and gap report) and step 2 (data pipeline and exploration) are done.
+> Work in progress: data pipeline, data exploration and tender matching are done.
 
 Italian public bodies publish hundreds of thousands of tenders a year. Small companies struggle to find the right
 ones, judge whether they can win, and understand the rules. Gare Copilot will:
@@ -27,7 +27,7 @@ tender files contain the province, so we can do both.
 cd ~/Projects/gare-copilot
 conda create -n gare-copilot python=3.11 -y
 conda activate gare-copilot
-pip install -e ".[notebooks,dev]"
+pip install -e ".[ml,notebooks,dev]"
 pytest -q                 # fast tests, no data needed
 
 # ANAC's portal blocks scripts, so the zips are downloaded in a browser, in 5 batches:
@@ -38,6 +38,20 @@ gare-data build                                  # clean tables in data/clean/
 ```
 
 Then open `notebooks/01_explore_data.ipynb` in VS Code with the `gare-copilot` kernel.
+
+## Results so far
+
+**Tender matching** (notebook 02): 40,000 competitive lots, 12 company profiles written in Italian and English,
+relevance from CPV codes the search never sees. Precision of the first 10 results:
+
+| Method | Italian profile | English profile |
+|---|---|---|
+| Keywords (BM25) | 0.87 | 0.20 |
+| Multilingual embeddings (local, e5-small) | 0.84 | 0.51 |
+| Auto: Italian -> hybrid, English -> embeddings | 0.86 | 0.51 |
+| **Auto + one Gemini call to translate English into tender vocabulary** | **0.86** | **0.80** |
+
+Italian searches need no LLM call; English searches need one.
 
 ## Data pipeline
 
@@ -62,7 +76,7 @@ browser download (portal blocks scripts) ──► monthly CSV zips ──► st
 
 - [x] Step 1: data check, licences, gap report
 - [x] Step 2: data pipeline (`gare-data`), tests, notebook 01 (data exploration)
-- [ ] Notebook 02: tender matching (Italian/English), labelled test set, precision@5
+- [x] Notebook 02: tender matching (Italian/English): BM25 vs multilingual embeddings vs hybrid, LLM query expansion, P@10 / nDCG@10
 - [ ] Notebook 03: discount and bidder prediction (LightGBM vs baselines, time-based split)
 - [ ] Notebook 04: RAG over the procurement code with checked citations, bilingual
 - [ ] Notebook 05: agent (tools + read-only SQL), evaluation

@@ -53,3 +53,87 @@ files. We could fake a browser's headers, but deliberately getting around a site
 something to do, even for open data. So the code supports both: `gare-data fetch` for direct download where it's
 allowed, and `gare-data import` for zips downloaded by hand. The file name tells the code which dataset it is and
 how new it is. Real data projects often have this kind of obstacle; adapting the pipeline is part of the job.
+
+## Notebook 02: matching
+
+### 11. How do you evaluate search without hand-labelling?
+Every lot has a CPV code chosen by the buyer. For each test profile we wrote down the CPV prefixes a real company
+would bid on; a result is relevant if its CPV matches. The search only sees the title, never the CPV, so it can't
+cheat. Weakness: buyers sometimes choose a wrong or generic CPV, so labels are noisy. Good for comparing methods,
+not for claiming an exact number. We check the false positives by hand to estimate the noise.
+
+### 12. Why P@10 and nDCG@10?
+A user looks at the first screen of results. P@10 = how many of those 10 are useful. nDCG@10 also rewards putting the
+good ones at the very top. Recall@100 is reported but stays low because a CPV like "IT services" covers thousands
+of lots: no user wants all of them.
+
+### 13. Why a local multilingual embedding model?
+Titles are Italian; users may write English. multilingual-e5-small maps both languages into the same vector space,
+runs on the laptop (no API cost, no rate limit, data stays local) and embeds 40k titles in minutes. Gemini
+embeddings would work too, but 40k calls on the free tier would take hours.
+
+### 14. Why hybrid search again?
+Same reason as in the Defect Copilot: keywords catch exact technical terms, embeddings catch meaning and other
+languages. RRF merges them by rank, so their different score scales don't matter.
+
+### 15. Why an inverted index for BM25?
+The Defect Copilot BM25 looped over every document (fine for 34 manual sections). Here the corpus is 40k titles:
+an inverted index only touches documents containing the query words, so a query takes milliseconds.
+
+### 16. Why LLM query expansion and not an LLM per tender?
+Asking an LLM to judge 40k tenders would cost hours on the free tier. Instead, one call per profile turns it into
+the Italian words buyers write ("illuminazione pubblica", "servizio di igiene ambientale"), and fast keyword search
+does the rest. Cached, so re-running costs nothing. The notebook measures if it actually helps.
+
+### 17. Bilingual = measured, not claimed
+The same profile is written in Italian and English; we report results for both and the overlap of their top 10.
+
+### 18. Three bugs the first run of notebook 02 caught (good interview story)
+1. **Sample before filter.** DuckDB applies `USING SAMPLE` right after `FROM`, before `WHERE`. Asking for 40,000
+   competitive lots gave 4,201 (40,000 random lots of any kind, then filtered). Fix: sample from a filtered subquery.
+   Lesson: always print the size of what you built.
+2. **Filters leaking.** When fewer documents passed the filters than results requested, excluded ones filled the
+   list (Rome and Cosenza in a "Veneto" search). Fix: drop excluded documents after ranking; a test now checks it.
+3. **Wrong label definition, not wrong search.** For "electrical installation and maintenance" 7 of 9 "errors" were
+   street-lighting and electrical maintenance lots coded CPV 50232/50711, which the profile didn't list. The
+   error analysis found it in five minutes. Lesson: look at the errors before trying to fix the model.
+
+### 19. ALL CAPS hurts embeddings
+ANAC titles are uppercase. Sub-word tokenizers split capitals into rare pieces the model saw little in training.
+We lowercase before embedding, and notebook 02 measures the difference on 10,000 titles instead of assuming it.
+
+### 20. Results after the fixes (40,000 lots, 12 profiles)
+- Lowercasing ALL-CAPS titles before embedding: P@10 EN 0.37 -> 0.43, IT 0.61 -> 0.68 (measured on 10,000 titles).
+- Italian queries: dense 0.83, hybrid 0.81, keywords 0.79. All good; keywords alone are already strong in Italian.
+- English queries: dense 0.49, hybrid 0.37, keywords 0.18. For English, adding keywords HURTS: English words that
+  appear in Italian titles by chance ("STREET FOOD" for "street lighting") pull in noise.
+- Decision: route by language ("auto"): Italian -> hybrid, English -> dense, or hybrid with LLM-translated keywords.
+
+### 21. Missing region field
+ANAC's `sezione_regionale` is empty for ~9 in 10 recent lots, but `provincia` is filled. We map all 114 province
+names that appear in the data (including old Sardinian provinces) to the 20 regions (`geo.py`). Lesson: check
+field completeness on the data you'll actually serve (open tenders), not only on the historical data.
+
+### 22. Label noise, round two
+"security" had P@10 0.1 in Italian, but 7 of 9 "errors" were armed guarding coded CPV 98341 (building guarding,
+porters), not 7971. Two profiles out of twelve had incomplete CPV lists. Each fix came from reading 10 results.
+
+### 23. One LLM call fixes English search (final notebook 02 results)
+P@10 on 40,000 lots, 12 profiles:
+
+| Method | Italian | English |
+|---|---|---|
+| keywords (BM25) | 0.87 | 0.20 |
+| embeddings (e5-small, lowercased) | 0.84 | 0.51 |
+| hybrid | 0.86 | 0.38 |
+| auto (IT -> hybrid, EN -> embeddings) | 0.86 | 0.51 |
+| **auto + LLM keywords for English** | **0.86** | **0.80** |
+
+Gemini turns "Installation and maintenance of electrical systems and public street lighting" into the words buyers
+write ("manutenzione impianti elettrici, pubblica illuminazione, efficientamento energetico..."), and the keyword
+search does the rest. Cost: one call per English search, none for Italian; 24 calls for the whole evaluation,
+cached. Note that keyword search with LLM keywords alone (0.83 for EN) is almost as good: the LLM supplies the
+vocabulary, BM25 supplies precision.
+
+Catering errors were half real (meal vouchers, "buoni pasto", are not catering) and half label noise (CPV 55300,
+general restaurant services). The 0.6 is honest; the true value is a bit higher.

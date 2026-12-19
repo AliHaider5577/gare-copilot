@@ -1,7 +1,7 @@
 """One place to open the clean tables with DuckDB (used by notebooks, models and the app).
 
 Views:
-- lotti           one row per tender lot (CIG), 2024 onwards
+- lotti           one row per tender lot (CIG), 2024 onwards, plus `regione` derived from the province
 - aggiudicazioni  one row per awarded CIG (latest award)
 - partecipanti    companies per CIG
 - gare            lotti LEFT JOIN aggiudicazioni (the table most analysis starts from)
@@ -13,6 +13,7 @@ from pathlib import Path
 
 import duckdb
 
+from .geo import PROVINCE_TO_REGION
 from .paths import CLEAN
 
 # Direct awards (affidamento diretto) have no competition: one company, usually 0% discount.
@@ -28,8 +29,14 @@ def connect(clean_dir: Path = CLEAN, memory_limit: str = "2GB") -> duckdb.DuckDB
                                 + ", ".join(missing))
     con = duckdb.connect()
     con.execute(f"SET memory_limit='{memory_limit}'")
+    con.execute("CREATE TABLE regioni (provincia VARCHAR, regione VARCHAR)")
+    con.executemany("INSERT INTO regioni VALUES (?, ?)", list(PROVINCE_TO_REGION.items()))
     for name, path in files.items():
-        con.execute(f"CREATE VIEW {name} AS SELECT * FROM read_parquet('{path.as_posix()}')")
+        src = f"read_parquet('{path.as_posix()}')"
+        if name == "lotti":
+            con.execute(f"CREATE VIEW lotti AS SELECT l.*, r.regione FROM {src} l LEFT JOIN regioni r USING (provincia)")
+        else:
+            con.execute(f"CREATE VIEW {name} AS SELECT * FROM {src}")
     con.execute("""
         CREATE VIEW gare AS
         SELECT l.*, a.data_aggiudicazione, a.criterio_aggiudicazione, a.importo_aggiudicazione, a.ribasso,
