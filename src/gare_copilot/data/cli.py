@@ -5,6 +5,7 @@ The ANAC portal blocks scripts with a web firewall, so the normal path is:
     2. gare-data import ~/Downloads --delete-after     # convert them; zips deleted after conversion
     3. repeat for the next batch, then:
     gare-data build                                     # deduplicate and type -> data/clean/*.parquet
+    gare-data law                                       # procurement code text from Normattiva (~5 min)
 
 Direct download (works only if the portal lets scripts through, e.g. from another network):
     gare-data plan / gare-data fetch [--only cig]
@@ -98,6 +99,14 @@ def cmd_import(args) -> None:
         sys.exit(1)
 
 
+def cmd_law(args) -> None:
+    from ..law.fetch import download_code
+    from ..paths import DATA
+    out = download_code(DATA / "law", pause=args.pause)
+    n = len(__import__("json").loads(out.read_text())["articles"])
+    print(f"\n{n} articles saved to {out}")
+
+
 def cmd_build(args) -> None:
     build(memory_limit=args.memory)
     print(f"\nClean tables in {CLEAN}")
@@ -114,10 +123,12 @@ def main(argv=None) -> None:
     im = sub.add_parser("import", help="convert ANAC zips downloaded in a browser")
     im.add_argument("folder", type=Path, nargs="?", default=Path("~/Downloads"), help="folder with the zips (default ~/Downloads)")
     im.add_argument("--delete-after", action="store_true", help="delete each zip after it is converted (saves disk)")
+    lw = sub.add_parser("law", help="download the procurement code (D.Lgs. 36/2023) from Normattiva")
+    lw.add_argument("--pause", type=float, default=1.0, help="seconds between requests (be polite)")
     b = sub.add_parser("build")
     b.add_argument("--memory", default="3GB", help="DuckDB memory limit (default 3GB, fine on an 8 GB Mac)")
     args = p.parse_args(argv)
-    {"plan": cmd_plan, "fetch": cmd_fetch, "import": cmd_import, "build": cmd_build}[args.cmd](args)
+    {"plan": cmd_plan, "fetch": cmd_fetch, "import": cmd_import, "build": cmd_build, "law": cmd_law}[args.cmd](args)
 
 
 if __name__ == "__main__":

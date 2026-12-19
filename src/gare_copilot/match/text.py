@@ -17,17 +17,24 @@ from collections import Counter, defaultdict
 
 import numpy as np
 
-STOP_IT = set("""
+STOP_GRAMMAR_IT = set("""
 a ad al allo ai agli alla alle anche che chi ci col con contro cui da dal dallo dai dagli dalla dalle de dei del
 dell della delle dello degli di e ed fra gli i il in la le lo ma ne nel nello nei negli nella nelle non o od per
 piu po se senza si sia su sul sullo sui sugli sulla sulle tra un una uno questo questa quello quella cosi come
+""".split())
+# Words that appear in almost every TENDER TITLE ("affidamento del servizio di...") carry no information there.
+# In the LAW they are the key terms ("affidamento diretto", "procedura aperta", "lotti"), so the law index must
+# not drop them (notebook 04 found this the hard way).
+STOP_TITLES_IT = set("""
 affidamento affidamenti procedura procedure gara gare lotto lotti servizio servizi fornitura forniture lavori
 lavoro appalto appalti anno anni periodo mesi mese durata ai sensi art comma lett lettera dlgs d lgs n nr
 relativo relativa relativi relative presso diretto diretta aperta negoziata cig cup euro iva oltre ente comune
 """.split())
+STOP_IT = STOP_GRAMMAR_IT | STOP_TITLES_IT
 STOP_EN = set("""a an the and or of to in on at for with is are we our you your us provide provides offer offers
 company companies public bodies body including also such as from by all any other""".split())
-STOP = STOP_IT | STOP_EN
+STOP = STOP_IT | STOP_EN               # for tender titles
+STOP_LAW = STOP_GRAMMAR_IT | STOP_EN   # for the procurement code
 
 _word = re.compile(r"[a-z0-9]+")
 
@@ -42,21 +49,34 @@ def stem(w: str) -> str:
     return w[:-1] if len(w) > 4 and w[-1] in "aeio" else w
 
 
-def tokenize(text: str) -> list[str]:
-    return [stem(w) for w in _word.findall(fold(text)) if w not in STOP and len(w) > 1]
+_LAW_SUFFIXES = sorted("""amento amenti imento imenti azione azioni mente are ere ire ato ata ati ate ito ita iti ite
+uto uta uti ute ando endo ante anti ente enti abile ibile ono ano""".split(), key=len, reverse=True)
+
+
+def stem_law(w: str) -> str:
+    """Stronger stemmer for the law text: questions use verbs ("affidare direttamente") where the law
+    uses nouns ("affidamento diretto"). Both become "affid" + "dirett". Short words are left alone."""
+    for suf in _LAW_SUFFIXES:
+        if w.endswith(suf) and len(w) - len(suf) >= 4:
+            return stem(w[: -len(suf)])
+    return stem(w)
+
+
+def tokenize(text: str, stop: set[str] = STOP, stemmer=stem) -> list[str]:
+    return [stemmer(w) for w in _word.findall(fold(text)) if w not in stop and len(w) > 1]
 
 
 class BM25Index:
     """BM25 with an inverted index: a query only touches the documents that contain its words,
     so searching 100k titles takes milliseconds instead of a loop over every document."""
 
-    def __init__(self, docs: list[str], k1: float = 1.2, b: float = 0.75):
-        self.k1, self.b = k1, b
+    def __init__(self, docs: list[str], k1: float = 1.2, b: float = 0.75, stop: set[str] = STOP, stemmer=stem):
+        self.k1, self.b, self.stop, self.stemmer = k1, b, stop, stemmer
         self.n = len(docs)
         self.postings: dict[str, list[tuple[int, int]]] = defaultdict(list)
         lengths = np.zeros(self.n, dtype=np.float32)
         for i, d in enumerate(docs):
-            toks = tokenize(d)
+            toks = tokenize(d, self.stop, self.stemmer)
             lengths[i] = len(toks)
             for w, f in Counter(toks).items():
                 self.postings[w].append((i, f))
@@ -65,7 +85,7 @@ class BM25Index:
 
     def scores(self, query: str) -> np.ndarray:
         s = np.zeros(self.n, dtype=np.float32)
-        for w in set(tokenize(query)):
+        for w in set(tokenize(query, self.stop, self.stemmer)):
             p = self.postings.get(w)
             if not p:
                 continue
@@ -75,8 +95,12 @@ class BM25Index:
         return s
 
 
-_IT_HINTS = set("di della delle dei per con il lo la gli le un una e ed nel nella sono siamo offriamo forniamo impresa servizi".split())
-_EN_HINTS = set("the of and for with we our a an to is are provide supply company services".split())
+# "a" and "services" are left out: "a" is also Italian ("fino a"), "servizi"/"services" don't tell much.
+_IT_HINTS = set("""di della delle dei degli del per con il lo la gli le un una e ed nel nella sono siamo offriamo
+forniamo impresa si i al alla quale quali quanto quanta come cosa chi deve devono puo possono fino tra dopo
+che non anche""".split())
+_EN_HINTS = set("""the of and for with we our an to is are provide supply company what how when
+which who can must does do apply rules between""".split())
 
 
 def detect_lang(text: str) -> str:

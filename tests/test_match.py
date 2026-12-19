@@ -148,3 +148,13 @@ def test_detect_lang_and_auto_routing():
 def test_every_province_has_a_region():
     from gare_copilot.geo import REGIONS, region_of
     assert len(REGIONS) == 20 and region_of("verona") == "VENETO" and region_of(None) is None
+
+
+def test_detect_lang_short_questions():
+    from gare_copilot.match.text import detect_lang
+    from gare_copilot.law.questions import QUESTIONS
+    for q in QUESTIONS:
+        assert detect_lang(q.it) == "it", q.it
+        assert detect_lang(q.en) == "en", q.en
+    assert detect_lang("Fino a quale importo si possono affidare direttamente i lavori?") == "it"
+    assert detect_lang("We provide cleaning services for offices") == "en"

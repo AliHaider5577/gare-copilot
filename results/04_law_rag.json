@@ -1,0 +1,74 @@
+{
+  "chunks": 642,
+  "questions": 39,
+  "retrieval": {
+    "auto|EN": {
+      "hit1": 0.514,
+      "hit5": 0.829,
+      "mrr": 0.658
+    },
+    "auto|IT": {
+      "hit1": 0.771,
+      "hit5": 0.971,
+      "mrr": 0.851
+    },
+    "auto + translation|EN": {
+      "hit1": 0.771,
+      "hit5": 0.971,
+      "mrr": 0.841
+    },
+    "bm25|EN": {
+      "hit1": 0.171,
+      "hit5": 0.286,
+      "mrr": 0.224
+    },
+    "bm25|IT": {
+      "hit1": 0.771,
+      "hit5": 0.914,
+      "mrr": 0.835
+    },
+    "dense|EN": {
+      "hit1": 0.514,
+      "hit5": 0.829,
+      "mrr": 0.658
+    },
+    "dense|IT": {
+      "hit1": 0.8,
+      "hit5": 0.914,
+      "mrr": 0.855
+    },
+    "hybrid|EN": {
+      "hit1": 0.286,
+      "hit5": 0.543,
+      "mrr": 0.387
+    },
+    "hybrid|IT": {
+      "hit1": 0.771,
+      "hit5": 0.971,
+      "mrr": 0.851
+    }
+  },
+  "answers": {
+    "EN": {
+      "answered (should answer)": 0.971,
+      "cites the right article": 0.971,
+      "key fact correct": 0.9166666666666666,
+      "answer in the user's language": 1.0,
+      "refused (can't answer)": 1.0,
+      "invented citations": 1.0,
+      "seconds / answer": 3.775
+    },
+    "IT": {
+      "answered (should answer)": 1.0,
+      "cites the right article": 0.971,
+      "key fact correct": 0.9166666666666666,
+      "answer in the user's language": 1.0,
+      "refused (can't answer)": 1.0,
+      "invented citations": 1.0,
+      "seconds / answer": 3.803
+    }
+  },
+  "failed_calls": 0,
+  "tokens_in_mean": 1945.7435897435898,
+  "tokens_out_mean": 164.33333333333334
+}

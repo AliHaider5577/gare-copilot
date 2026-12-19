@@ -193,3 +193,47 @@ After refitting on all of 2024-2025: discount MAE 9.18 (baseline 9.97), AUC for 
 dropping the award criterion, not from calibration: the criterion (price only vs quality) really does affect how many
 companies bid. We pay it on purpose, because the app can't know the criterion for open tenders. If a future
 version reads it from the tender notice, it can come back.
+
+## Notebook 04: questions about the law (RAG)
+
+### 34. Check the test answers against the source, not memory
+While writing the test set, I wrote that a contract can be signed 35 days after the award (the old code's rule).
+The current text (art. 18, c. 3) says 32 days. Every key fact in the test set was checked against the downloaded
+text, and notebook 04 re-checks them automatically: if the law changes, the check fails visibly.
+
+### 35. Be polite to public APIs
+Exploring Normattiva's API with ~460 parallel requests got us rate-limited. The downloader asks for one article at a
+time with a pause, retries with growing waits, and saves each article as it arrives, so it can resume.
+
+### 36. Chunk the way the domain cites
+Italian lawyers cite "art. 106, comma 1". Chunks follow commi: short articles whole, long ones in groups of
+consecutive commi (~1,500 characters), each starting with the article number and title. The chunk id is the
+citation the user sees.
+
+### 37. Answer in the user's language, quote the original
+The law exists only in Italian, and a translation isn't legally binding. So the answer is in the user's language,
+the citation is the Italian article, and a word-for-word Italian quote is included. English questions are first
+rewritten into Italian legal vocabulary (one call), like the English tender search in notebook 02.
+
+### 38. Stopwords belong to a corpus, not to a language
+For tender titles, words like "affidamento", "procedura" and "lotti" appear almost everywhere, so they were dropped.
+Reusing that list on the law removed its most important words: "affidamento diretto" questions never found
+art. 50. The law index now has its own list (grammar words only) and a stronger stemmer, so "affidare
+direttamente" matches "affidamento diretto". Keyword search hit@5 in Italian: 0.83 -> 0.91.
+
+### 39. Read the failures before changing the model
+The first run reported 10 "invented" citations in English. Reading them: Gemini cited "art. 108, c. 5" when it had
+been given "art. 108, c. 5-6". That's more precise, not invented. The check now accepts a paragraph inside a
+retrieved passage, and still flags articles that were never retrieved: 12 -> 2.
+
+### 40. Test the small helpers on the real inputs
+"Fino a quale importo si possono affidare direttamente i lavori?" was detected as English (the word list counted
+"a" as English). The question was routed to the English search and answered in English. A test now runs language
+detection on every question in both languages.
+
+### 41. Translations can add noise
+Gemini's translations added "D.Lgs. 36/2023". Every article is in that decree, so as a keyword it only matched
+articles citing other decrees. It's now removed before keyword search, and English questions also get a meaning
+search on their Italian translation (Italian embeddings were stronger: 0.91 vs 0.83). English hit@5: 0.91 -> 0.97.
+Cached answers and translations were reused, so each fix cost only a few Gemini calls.
+

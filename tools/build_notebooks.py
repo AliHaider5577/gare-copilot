@@ -813,12 +813,223 @@ out
 ]
 
 
+SETUP04 = """\
+# --- Setup ---
+import sys, json, time, re
+from pathlib import Path
+ROOT = Path.cwd().parent if Path.cwd().name == "notebooks" else Path.cwd()
+sys.path.insert(0, str(ROOT / "src"))
+
+import numpy as np
+import pandas as pd
+from gare_copilot.law.rag import load_chunks, LawIndex, answer, translate_query, key_found
+from gare_copilot.law.questions import QUESTIONS
+from gare_copilot.match.embed import Embedder, cached_encode
+from gare_copilot.match import detect_lang
+
+pd.set_option("display.max_colwidth", 110)
+RESULTS = ROOT / "results"; RESULTS.mkdir(exist_ok=True)
+CACHE = ROOT / "data" / "cache"; CACHE.mkdir(parents=True, exist_ok=True)
+LAW = ROOT / "data" / "law" / "dlgs36_2023.json"
+print("law file:", LAW.exists())"""
+
+nb04 = [
+    md("""
+# 04. Questions about the procurement code, answered with checked citations (RAG)
+
+**The user:** someone at a small company reading a tender asks *"Do I need to pay a bid bond, and how much?"*,
+in Italian or English. The answer is in the **Codice dei contratti pubblici** (D.Lgs. 36/2023): 231 articles,
+~900,000 characters, only in Italian.
+
+**How it works (RAG):**
+1. **Chunk** the law by paragraph ("comma"), so a citation reads "art. 106, c. 1", the way Italian lawyers cite.
+2. **Retrieve** the best 5 chunks: keywords (BM25) + multilingual embeddings (local), routed by language.
+   For English questions, one Gemini call rewrites the question in Italian legal vocabulary (notebook 02 showed this is
+   what makes English work).
+3. **Answer** with Gemini using only those chunks, in the question's language, with the chunk ids as citations and a
+   word-for-word Italian quote (the law only exists in Italian; a translation isn't legally binding).
+4. **Check in code:** every citation must be one of the retrieved chunks. Questions the code can't answer must be refused.
+
+**Source:** Normattiva open data, current text, CC BY 4.0 (Presidenza del Consiglio dei ministri, Istituto Poligrafico e
+Zecca dello Stato). Not the official text: the Gazzetta Ufficiale prevails. Not legal advice.
+
+**Gemini use:** about 39 translations + 78 answers = ~117 calls the first time (~8–10 minutes), all cached afterwards.
+"""),
+    code(SETUP04),
+    md("## 1. The law, chunked by paragraph"),
+    code("""
+chunks = load_chunks(LAW)
+lens = pd.Series([len(c.text) for c in chunks])
+print(f"{len({c.article for c in chunks})} articles -> {len(chunks)} chunks | median {lens.median():.0f} chars, max {lens.max()}")
+print("\\nexample:", chunks[[c.id for c in chunks].index(next(c.id for c in chunks if c.article == '106'))].text[:600])
+"""),
+    md("## 2. Search index (keywords + local multilingual embeddings)"),
+    code("""
+emb = Embedder()
+vecs = cached_encode(emb, [c.text for c in chunks], CACHE, tag="law")
+index = LawIndex(chunks, vecs, emb)
+for c in index.search("garanzia provvisoria importo", k=3):
+    print(c.id, "|", c.heading)
+"""),
+    md("""
+## 3. The test set: 35 answerable questions + 4 the code can't answer
+
+Each question is written in Italian and English, with the article(s) that answer it and, where useful, a key fact
+(a number) the answer must contain. First we check the key facts against the downloaded text: if the law changes,
+this cell shows it instead of the test silently going wrong.
+"""),
+    code("""
+text_of = {}
+for c in chunks:
+    text_of[c.article] = text_of.get(c.article, "") + "\\n" + c.text
+qs = pd.DataFrame([{"id": q.id, "it": q.it, "gold": ", ".join(q.gold), "keys": ", ".join(q.keys), "answerable": q.answerable} for q in QUESTIONS])
+problems = [(q.id, q.keys) for q in QUESTIONS if q.keys and not any(key_found(text_of.get(a, ""), q.keys) or
+            any(k in text_of.get(a, "") for k in q.keys) for a in q.gold)]
+print("key facts not found in their gold article:", problems or "none")
+qs
+"""),
+    md("## 4. Retrieval: does the right article come back?"),
+    code("""
+from gare_copilot.llm import get_client, load_env_file
+load_env_file(ROOT)
+llm = get_client()
+tr_cache = CACHE / "law_translations.json"
+translated = {q.en: translate_query(llm, q.en, tr_cache) for q in QUESTIONS}
+print("example:", QUESTIONS[0].en, "->", translated[QUESTIONS[0].en])
+"""),
+    code("""
+def ranks(q, question, method, keyword_query=None):
+    got = index.search(question, method, k=10, keyword_query=keyword_query)
+    hits = [i for i, c in enumerate(got) if c.article in q.gold]
+    return hits[0] + 1 if hits else None
+
+rows = []
+for q in [q for q in QUESTIONS if q.answerable]:
+    for lang, question in [("IT", q.it), ("EN", q.en)]:
+        for method in ["bm25", "dense", "hybrid", "auto"]:
+            rows.append({"lang": lang, "method": method, "q": q.id, "rank": ranks(q, question, method)})
+        if lang == "EN":
+            rows.append({"lang": lang, "method": "auto + translation", "q": q.id,
+                         "rank": ranks(q, question, "auto", translated[question])})
+ret = pd.DataFrame(rows)
+summary = ret.groupby(["method", "lang"]).agg(
+    hit1=("rank", lambda r: (r == 1).mean()), hit5=("rank", lambda r: (r <= 5).mean()),
+    mrr=("rank", lambda r: (1 / r.fillna(np.inf)).mean())).round(3)
+summary
+"""),
+    md("""
+**hit@5** matters most: the LLM sees 5 chunks, so the answer can only be right if the right article is among them.
+Look at the English rows: does translation into Italian legal vocabulary bring English close to Italian?
+"""),
+    code("""
+# Questions where even the best setup misses the article in the top 5
+best = ret[(ret.method == "auto") & (ret.lang == "IT") | (ret.method == "auto + translation") & (ret.lang == "EN")]
+best[(best["rank"].isna()) | (best["rank"] > 5)].merge(qs[["id", "it", "gold"]], left_on="q", right_on="id")[["lang", "q", "rank", "gold", "it"]]
+"""),
+    md("## 5. Answers with citations (Gemini), both languages"),
+    code("""
+ans_cache = CACHE / "law_answers.json"
+records = []
+t0 = time.time()
+for q in QUESTIONS:
+    for lang, question in [("IT", q.it), ("EN", q.en)]:
+        kw = translated[question] if lang == "EN" else None
+        ctx = index.search(question, "auto", k=5, keyword_query=kw)
+        a = answer(llm, question, ctx, ans_cache)
+        records.append({"q": q.id, "lang": lang, "answerable_gold": q.answerable, **a,
+                        "gold_articles": q.gold, "key_facts": q.keys})
+print(f"{len(records)} answers in {time.time() - t0:.0f} s ({sum(not r['ok'] for r in records)} failed calls)")
+"""),
+    code("""
+res = pd.DataFrame(records)
+ok = res[res.ok == True].copy()
+ok["cites_gold"] = [any(c.split(",")[0].replace("art. ", "") in g for c in cits) for cits, g in zip(ok.citations, ok.gold_articles)]
+ok["key_ok"] = [key_found(a, k) if k else np.nan for a, k in zip(ok.answer, ok.key_facts)]
+ok["n_invalid"] = ok.invalid_citations.apply(len)
+ok["answer_lang_ok"] = [detect_lang(a) == ("it" if l == "IT" else "en") for a, l in zip(ok.answer, ok.lang)]
+
+A, U = ok[ok.answerable_gold], ok[~ok.answerable_gold]
+table = pd.DataFrame({
+    "answered (should answer)": A.groupby("lang").answerable.mean(),
+    "cites the right article": A.groupby("lang").cites_gold.mean(),
+    "key fact correct": A.dropna(subset=["key_ok"]).groupby("lang").key_ok.mean(),
+    "answer in the user's language": ok.groupby("lang").answer_lang_ok.mean(),
+    "refused (can't answer)": (~U.answerable).groupby(U.lang).mean(),
+    "invented citations": ok.groupby("lang").n_invalid.sum(),
+    "seconds / answer": ok.groupby("lang").seconds.mean(),
+}).round(3)
+table
+"""),
+    md("""
+**How to read it:** "cites the right article" is the honest correctness measure here (the answer is grounded in the
+article experts would cite). "key fact" checks the numbers (2%, 140,000 euro, 35 days...). "Invented citations" must be
+0: the code checks it on every answer. "Refused" must be high: an assistant that answers questions about VAT or ANAC's
+opening hours from the procurement code would be making things up.
+"""),
+    code("""
+# Read some answers yourself: one Italian, one English, one refusal
+for qid, lang in [("garanzia_provvisoria", "IT"), ("affidamento_diretto_servizi", "EN"), ("iva", "EN")]:
+    r = ok[(ok.q == qid) & (ok.lang == lang)].iloc[0]
+    print(f"[{lang}] {next(q for q in QUESTIONS if q.id == qid).__getattribute__(lang.lower())}")
+    print("  ->", r.answer)
+    print("  citations:", r.citations, "| quote:", (r.quote_it or "")[:160], "\\n")
+"""),
+    code("""
+# Failures to inspect: answerable questions that were refused, cited the wrong article, or got the number wrong
+fails = A[(~A.answerable) | (~A.cites_gold) | (A.key_ok == False)]
+fails[["q", "lang", "answerable", "citations", "retrieved", "answer"]]
+"""),
+    md("""
+**Error analysis (do this):** for each failure, decide which step failed: **retrieval** (the right article is not in
+`retrieved`) or **generation** (it was there, but the model refused, cited another chunk or misread the number).
+That tells you what to fix next: better search, or a better prompt.
+"""),
+    md("## 6. Try it"),
+    code("""
+def ask(question, k=5):
+    kw = translate_query(llm, question, tr_cache) if detect_lang(question) == "en" else None
+    ctx = index.search(question, "auto", k=k, keyword_query=kw)
+    a = answer(llm, question, ctx, ans_cache)
+    if not a.get("ok"):
+        return print("LLM call failed:", a.get("error"))
+    print(a["answer"])
+    print("Sources:", ", ".join(a["citations"]) or "-", "| invalid:", a["invalid_citations"] or "none")
+    if a.get("quote_it"):
+        print("Testo:", a["quote_it"])
+    print("(Not legal advice. Source: Normattiva, unofficial text; the Gazzetta Ufficiale prevails.)")
+
+ask("Do I need to pay a deposit to take part in a tender worth 300,000 euro for IT services?")
+"""),
+    md("## 7. Save results"),
+    code("""
+out = {"chunks": len(chunks), "questions": len(QUESTIONS),
+       "retrieval": {f"{m}|{l}": v for (m, l), v in summary.to_dict(orient="index").items()},
+       "answers": {lang: {k: (None if pd.isna(v) else float(v)) for k, v in row.items()} for lang, row in table.to_dict(orient="index").items()},
+       "failed_calls": int(sum(not r["ok"] for r in records)),
+       "tokens_in_mean": float(ok.tokens_in.mean()), "tokens_out_mean": float(ok.tokens_out.mean())}
+(RESULTS / "04_law_rag.json").write_text(json.dumps(out, indent=2))
+out["answers"]
+"""),
+    md("""
+## What we learned (fill in after running)
+
+- Retrieval hit@5 in Italian vs English, and how much translation helped English.
+- Share of answers citing the right article; key facts correct; refusals on the 4 unanswerable questions.
+- From the error analysis: how many failures were retrieval vs generation.
+
+**Next notebook (05):** an agent that combines everything (tender search, predictions, the law, SQL on the data).
+"""),
+]
+
+
 if __name__ == "__main__":
     import sys
-    which = sys.argv[1:] or ["01", "02", "03"]
+    which = sys.argv[1:] or ["01", "02", "03", "04"]
     if "01" in which:
         save("01_explore_data.ipynb", nb01)
     if "02" in which:
         save("02_matching.ipynb", nb02)
     if "03" in which:
         save("03_prediction.ipynb", nb03)
+    if "04" in which:
+        save("04_law_rag.ipynb", nb04)

@@ -68,6 +68,24 @@ Hurdle model (P(0%) + discount when positive), quantile regression with conforma
 buyer history, time-based split. The award criterion was dropped because it's unknown for open tenders
 (train/serving skew), at a small cost in accuracy.
 
+**Questions about the procurement code** (notebook 04): the full text of D.Lgs. 36/2023 from Normattiva
+(233 articles, 642 passages split by comma). 35 questions with checked answers plus 4 that the code can't answer,
+each asked in Italian and in English. Gemini answers only from the retrieved passages; citations are checked in code.
+
+| | Italian question | English question |
+|---|---|---|
+| Right article in the top 5 passages | 0.97 | 0.97 (after one Gemini call to translate into legal Italian) |
+| Answered when it should | 1.00 | 0.97 |
+| Cites the right article | 0.97 | 0.97 |
+| Key number or fact correct | 0.92 | 0.92 |
+| Answer in the user's language | 1.00 | 1.00 |
+| Refused the 4 questions the code can't answer | 4 / 4 | 4 / 4 |
+| Citations not found in the retrieved passages | 1 of 39 | 1 of 39 |
+
+First run: 0.89 right article in the top 5, 10 "invented" citations in English. Most of the gain came from fixing
+the keyword search and the citation check, not from a bigger model (see LEARNING.md, 38-41).
+Known misses: "time between award and contract" retrieves art. 55 instead of art. 18 (stand-still, 32 days).
+
 ## Data pipeline
 
 ```
@@ -93,7 +111,7 @@ browser download (portal blocks scripts) ──► monthly CSV zips ──► st
 - [x] Step 2: data pipeline (`gare-data`), tests, notebook 01 (data exploration)
 - [x] Notebook 02: tender matching (Italian/English): BM25 vs multilingual embeddings vs hybrid, LLM query expansion, P@10 / nDCG@10
 - [x] Notebook 03: discount and bidder prediction (gradient boosting vs baselines, hurdle model, calibrated ranges)
-- [ ] Notebook 04: RAG over the procurement code with checked citations, bilingual
+- [x] Notebook 04: RAG over the procurement code with checked citations, bilingual
 - [ ] Notebook 05: agent (tools + read-only SQL), evaluation
 - [ ] Gradio app (IT/EN), Docker, demo
 
