@@ -1,0 +1,43 @@
+{
+  "rows": {
+    "competitive_lots": 621512,
+    "awarded": 244207,
+    "has_discount": 202955,
+    "discount_0_100": 196516,
+    "has_bidders": 148278,
+    "has_value": 148229
+  },
+  "train_rows": 117431,
+  "test_rows": 30798,
+  "discount_mae": {
+    "global median": 11.88,
+    "median by contract type + procedure": 10.5,
+    "median by CPV sector + region (fallbacks)": 9.97,
+    "MODEL: (1 - P(zero)) x p50": 9.07,
+    "MODEL: p50 only (ignores the 0% spike)": 10.81
+  },
+  "zero_auc": 0.9120021463767203,
+  "zero_auc_baseline": 0.8261611546282075,
+  "positive_mae_model": 10.457922712425125,
+  "positive_mae_baseline": 11.54869216694855,
+  "interval_p10_p90_coverage": 0.7475558659217877,
+  "bidders_mae_model": 2.3854063907108323,
+  "bidders_mae_baseline": 3.1015650366906944,
+  "single_auc_model": 0.8761048524655144,
+  "single_auc_baseline": 0.777575409917181,
+  "top_features": {
+    "cpv3": 1.718,
+    "buyer_ribasso": 1.314,
+    "regione": 0.443,
+    "procedura": 0.383,
+    "criterio_aggiudicazione": 0.162
+  },
+  "final_model": {
+    "MAE all": 9.178729612265823,
+    "AUC zero": 0.9093187105764831,
+    "MAE bidders": 2.657770429184744,
+    "range coverage": 0.7957838687150838,
+    "median range width": 29.838522074155915
+  },
+  "final_widen_points": 0.4128884464944121
+}

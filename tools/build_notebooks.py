@@ -562,10 +562,263 @@ out["summary"]
 ]
 
 
+SETUP03 = """\
+# --- Setup ---
+import sys, json, time
+from pathlib import Path
+ROOT = Path.cwd().parent if Path.cwd().name == "notebooks" else Path.cwd()
+sys.path.insert(0, str(ROOT / "src"))
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.metrics import roc_auc_score, brier_score_loss, mean_absolute_error
+from gare_copilot.db import connect
+from gare_copilot.predict import load_modelling_data, time_split, TenderModels, GroupBaseline, CLEAN_RULES
+
+RESULTS = ROOT / "results"; RESULTS.mkdir(exist_ok=True)
+MODELS = ROOT / "models"; MODELS.mkdir(exist_ok=True)
+con = connect()"""
+
+nb03 = [
+    md("""
+# 03. Predicting the winning discount and the number of bidders
+
+**The question a company asks:** "If I bid on this tender, what discount will probably win it, and how many
+competitors will I face?" We answer it from ~150,000 past awards, **using only information known when the tender is
+published** (no leakage), and we **test on 2026 tenders the model has never seen**.
+
+| Model | Predicts | Type | Metric |
+|---|---|---|---|
+| zero | is the winning discount exactly 0%? | classifier | AUC, Brier |
+| discount | the discount when it is above 0, as a range p10 / p50 / p90 | 3 quantile regressors | MAE, interval coverage |
+| bidders | number of bidding companies | Poisson regressor | MAE |
+| single | only one bidder? | classifier | AUC |
+
+Expected discount = (1 − P(zero)) × median discount when positive. This two-part ("hurdle") design is needed because
+of the big 0% spike we found in notebook 01.
+
+**Every model must beat a baseline**, e.g. "median discount of past tenders in the same CPV sector and region".
+If it doesn't, the baseline is what we ship.
+"""),
+    code(SETUP03),
+    md("## 1. Data and cleaning rules (counted)"),
+    code("""
+df, counts = load_modelling_data(con)
+pd.DataFrame({"rows left": counts}).assign(rule=["(start)"] + list(CLEAN_RULES.values()))
+"""),
+    code("""
+train, test = time_split(df, "2026-01-01")
+print(f"train (2024-2025): {len(train):,} rows | test (2026): {len(test):,} rows")
+pd.DataFrame({"train": train[["ribasso", "n_offerenti"]].describe().loc[["mean", "50%"]].stack(),
+              "test": test[["ribasso", "n_offerenti"]].describe().loc[["mean", "50%"]].stack()}).round(2).T
+"""),
+    md("""
+**Why a time split:** in the app the model predicts *future* tenders from *past* ones. A random split would let
+2026 information leak into training (same buyer, same month) and give optimistic numbers.
+If the mean discount or the share of 0% changes between train and test, the model will be tested on a shifted world:
+that's realistic, and we report it.
+"""),
+    md("## 2. Baselines"),
+    code("""
+y_tr, y_te = train.ribasso, test.ribasso
+base_global = GroupBaseline([]).fit(train, y_tr)
+base_type = GroupBaseline([["tipo_contratto", "procedura"]]).fit(train, y_tr)
+base_sector = GroupBaseline([["cpv3", "regione"], ["cpv2", "regione"], ["cpv2"], ["tipo_contratto", "procedura"]]).fit(train, y_tr)
+
+def mae(pred, y=y_te):
+    return float(np.mean(np.abs(np.asarray(pred) - np.asarray(y))))
+
+rows = [{"method": "global median", "MAE all": mae(base_global.predict(test))},
+        {"method": "median by contract type + procedure", "MAE all": mae(base_type.predict(test))},
+        {"method": "median by CPV sector + region (fallbacks)", "MAE all": mae(base_sector.predict(test))}]
+pd.DataFrame(rows).round(2)
+"""),
+    md("""
+MAE = mean absolute error in **percentage points** of discount. A median baseline is a strong one for MAE
+(the median minimises absolute error). Beating it by a clear margin is the bar.
+"""),
+    md("## 3. Train the models (about a minute)"),
+    code("""
+t0 = time.time()
+models = TenderModels(seed=0).fit(train)
+pred = models.predict(test)
+print(f"trained and predicted in {time.time() - t0:.0f} s")
+pred.describe().round(2)
+"""),
+    md("## 4. Will the discount be 0%?"),
+    code("""
+is_zero = (y_te == 0).astype(int)
+zero_base = GroupBaseline([["cpv2", "regione"], ["tipo_contratto", "procedura"]], stat="mean").fit(train, (y_tr == 0).astype(float)).predict(test)
+pd.DataFrame([
+    {"method": "rate by sector/region (baseline)", "AUC": roc_auc_score(is_zero, zero_base), "Brier": brier_score_loss(is_zero, zero_base)},
+    {"method": "model", "AUC": roc_auc_score(is_zero, pred.p_zero), "Brier": brier_score_loss(is_zero, pred.p_zero)},
+]).round(3)
+"""),
+    code("""
+# Calibration: when the model says 30%, are ~30% of those tenders really at 0%?
+bins = pd.cut(pred.p_zero, np.linspace(0, 1, 11))
+cal = pd.DataFrame({"predicted": pred.p_zero, "actual": is_zero}).groupby(bins, observed=True).mean()
+plt.figure(figsize=(4, 4)); plt.plot([0, 1], [0, 1], "k--", lw=1)
+plt.plot(cal.predicted, cal.actual, "o-"); plt.xlabel("predicted P(0%)"); plt.ylabel("actual share at 0%")
+plt.title("Calibration of the zero model"); plt.show()
+"""),
+    md("""
+**AUC** = how well the model ranks tenders (0.5 = random, 1 = perfect). **Brier** = mean squared error of the
+probability (lower is better). **Calibration** matters for the app: we will show the probability to users.
+"""),
+    md("## 5. How big is the discount when it isn't 0%?"),
+    code("""
+pos = (y_te > 0).to_numpy()
+pos_base = GroupBaseline([["cpv3", "regione"], ["cpv2", "regione"], ["cpv2"], ["tipo_contratto", "procedura"]]).fit(train[y_tr > 0], y_tr[y_tr > 0]).predict(test)
+inside = ((y_te >= pred.disc_p10) & (y_te <= pred.disc_p90))[pos].mean()
+pd.DataFrame([
+    {"method": "median by sector/region (baseline)", "MAE (discount > 0)": mae(pos_base[pos], y_te[pos])},
+    {"method": "model p50", "MAE (discount > 0)": mae(pred.disc_p50[pos], y_te[pos])},
+]).round(2), f"p10-p90 range contains the real discount in {inside:.0%} of tenders (target: 80%)"
+"""),
+    md("""
+The p10–p90 range is what the app shows ("winning discounts here are usually between 9% and 24%").
+If it contains the truth ~80% of the time, the range is honest. Much less = overconfident; much more = too wide to be useful.
+"""),
+    md("## 6. Expected discount on all test tenders (the number the app shows)"),
+    code("""
+rows.append({"method": "MODEL: (1 - P(zero)) x p50", "MAE all": mae(pred.expected_discount)})
+rows.append({"method": "MODEL: p50 only (ignores the 0% spike)", "MAE all": mae(pred.disc_p50)})
+cmp = pd.DataFrame(rows).round(2)
+cmp
+"""),
+    md("""
+**Note on MAE and the hurdle:** the expected value (1−p)×p50 is a mean-type estimate; MAE rewards medians. If
+"p50 only" or the baseline wins on MAE, that's the 0% spike at work: report both, and in the app show the
+**probability of 0%** and the **range when positive** instead of one blended number. That's more useful anyway.
+"""),
+    md("## 7. How many bidders?"),
+    code("""
+b_te = test.n_offerenti.clip(upper=100)
+b_base = GroupBaseline([["cpv2", "regione"], ["tipo_contratto", "procedura"]], stat="median").fit(train, train.n_offerenti).predict(test)
+single = (b_te == 1).astype(int)
+s_base = GroupBaseline([["cpv2", "regione"], ["tipo_contratto", "procedura"]], stat="mean").fit(train, (train.n_offerenti == 1).astype(float)).predict(test)
+pd.DataFrame([
+    {"method": "baseline (median / rate by sector+region)", "MAE bidders": mae(b_base, b_te), "AUC single bidder": roc_auc_score(single, s_base)},
+    {"method": "model", "MAE bidders": mae(pred.expected_bidders, b_te), "AUC single bidder": roc_auc_score(single, pred.p_single_bidder)},
+]).round(3)
+"""),
+    md("""
+## 7b. Two fixes before the app uses the model
+
+**Fix 1: train/serving skew.** The award criterion (`criterio_aggiudicazione`) comes from the **award** file. For
+past tenders it's often filled; for **open** tenders (what the app predicts) it's always empty. And in training,
+"empty" is not random: notebook 01 showed lots with no criterion had a 0% discount 65% of the time. So the app would
+feed "empty" to a model that learned "empty = probably 0%". We retrain **without** the criterion and see what it costs.
+
+**Fix 2: honest range.** The p10–p90 range held the real discount in ~75% of 2026 tenders, not 80%. We keep the
+newest 15% of the training period aside, measure how far real discounts fall outside the range there, and widen
+the range by that amount (conformalized quantile regression).
+"""),
+    code("""
+t0 = time.time()
+final = TenderModels(seed=0, exclude=("criterio_aggiudicazione",), calibrate=True).fit(train)
+pf = final.predict(test)
+print(f"trained in {time.time() - t0:.0f} s | range widened by {final.widen:.2f} points on each side")
+cov_f = ((y_te >= pf.disc_p10) & (y_te <= pf.disc_p90))[pos].mean()
+fix = pd.DataFrame([
+    {"model": "first model (with criterion, no calibration)", "MAE all": mae(pred.expected_discount),
+     "AUC zero": roc_auc_score(is_zero, pred.p_zero), "MAE bidders": mae(pred.expected_bidders, b_te),
+     "range coverage": inside, "median range width": float((pred.disc_p90 - pred.disc_p10).median())},
+    {"model": "final (no criterion, calibrated range)", "MAE all": mae(pf.expected_discount),
+     "AUC zero": roc_auc_score(is_zero, pf.p_zero), "MAE bidders": mae(pf.expected_bidders, b_te),
+     "range coverage": cov_f, "median range width": float((pf.disc_p90 - pf.disc_p10).median())},
+])
+fix.round(3)
+"""),
+    md("""
+**How to read it:** if dropping the criterion costs little accuracy, the final model is the honest one to ship:
+its test score is what users will actually get. The range should now be close to 80%, at the price of being wider.
+A wide range is a true statement about this problem: winning discounts vary a lot even for similar tenders.
+"""),
+    md("## 8. What drives the predictions? (permutation importance)"),
+    code("""
+from sklearn.inspection import permutation_importance
+sample = test.sample(min(8000, len(test)), random_state=0)
+Xs = models.fb.transform(sample)
+pos_s = (sample.ribasso > 0).to_numpy()
+imp = permutation_importance(models.discount_models[0.5], Xs[pos_s], sample.ribasso[pos_s], n_repeats=3, random_state=0,
+                             scoring="neg_mean_absolute_error")
+importance = pd.Series(imp.importances_mean, index=Xs.columns).sort_values()
+importance.plot.barh(figsize=(6, 4), title="Discount model: MAE increase when a feature is shuffled"); plt.show()
+importance.sort_values(ascending=False).round(3).head(8)
+"""),
+    md("""
+**Permutation importance:** shuffle one feature and see how much worse the model gets. It measures what the model
+really uses on unseen data. Expect the buyer's history and the CPV sector near the top: the same public body tends
+to get similar discounts. If a feature you didn't expect is on top, check it for leakage.
+"""),
+    md("## 9. Where is the model wrong?"),
+    code("""
+err = test.assign(abs_err=np.abs(pred.expected_discount - y_te),
+                  value_band=pd.cut(test.importo_lotto, [0, 1e5, 1e6, 5e6, np.inf], labels=["<100k", "100k-1M", "1M-5M", ">5M"]))
+err.groupby(["tipo_contratto", "value_band"], observed=True).abs_err.agg(["mean", "size"]).round(2).unstack(0)
+"""),
+    md("## 10. Example: the 'Is it worth bidding?' card for open tenders"),
+    code("""
+open_q = f\"\"\"SELECT cig, anno, data_pubblicazione, importo_lotto, importo_gara, n_lotti, durata_prevista, tipo_contratto,
+       procedura, NULL::VARCHAR AS criterio_aggiudicazione, modalita_realizzazione, substr(cod_cpv,1,2) cpv2,
+       substr(cod_cpv,1,3) cpv3, regione, cf_stazione, stazione_appaltante, pnrr, month(data_pubblicazione) mese_pub,
+       oggetto_lotto, data_scadenza_offerta
+FROM lotti WHERE data_scadenza_offerta >= current_date AND procedura NOT ILIKE 'AFFIDAMENTO DIRETTO%'
+  AND importo_lotto > 40000 AND cod_cpv LIKE '72%' LIMIT 5\"\"\"
+open_lots = con.sql(open_q).df()
+p = final.predict(open_lots)
+card = pd.DataFrame({
+    "tender": open_lots.oggetto_lotto.str[:60], "buyer": open_lots.stazione_appaltante.str[:30],
+    "value €": open_lots.importo_lotto.round(0),
+    "P(0% discount)": (p.p_zero * 100).round(0).astype(int).astype(str) + "%",
+    "discount if >0": p.disc_p10.round(0).astype(int).astype(str) + "–" + p.disc_p90.round(0).astype(int).astype(str) + "%",
+    "bidders (expected)": p.expected_bidders.round(1),
+    "P(single bidder)": (p.p_single_bidder * 100).round(0).astype(int).astype(str) + "%",
+})
+card
+"""),
+    md("""
+This uses the **final** model: no award criterion (unknown for open tenders) and the calibrated range.
+"""),
+    md("## 11. Save the models and results"),
+    code("""
+final.save(MODELS / "tender_models.joblib")   # the app loads this one
+out = {"rows": counts, "train_rows": len(train), "test_rows": len(test),
+       "discount_mae": cmp.set_index("method")["MAE all"].to_dict(),
+       "zero_auc": float(roc_auc_score(is_zero, pred.p_zero)), "zero_auc_baseline": float(roc_auc_score(is_zero, zero_base)),
+       "positive_mae_model": mae(pred.disc_p50[pos], y_te[pos]), "positive_mae_baseline": mae(pos_base[pos], y_te[pos]),
+       "interval_p10_p90_coverage": float(inside),
+       "bidders_mae_model": mae(pred.expected_bidders, b_te), "bidders_mae_baseline": mae(b_base, b_te),
+       "single_auc_model": float(roc_auc_score(single, pred.p_single_bidder)), "single_auc_baseline": float(roc_auc_score(single, s_base)),
+       "top_features": importance.sort_values(ascending=False).head(5).round(3).to_dict(),
+       "final_model": {k: float(v) for k, v in fix.iloc[1].drop("model").items()},
+       "final_widen_points": final.widen}
+(RESULTS / "03_prediction.json").write_text(json.dumps(out, indent=2, default=float))
+out
+"""),
+    md("""
+## What we learned (fill in after running)
+
+- Did the models beat the baselines? By how much (MAE points, AUC)?
+- What did dropping the award criterion cost? Did calibration bring coverage near 80%?
+- Is the p10–p90 range honest (close to 80%)?
+- Top 3 features, and whether any looks suspicious.
+- Where the model is worst (contract type / value band).
+
+**Next notebook (04):** RAG over the procurement code (D.Lgs. 36/2023) with checked citations, in Italian and English.
+"""),
+]
+
+
 if __name__ == "__main__":
     import sys
-    which = sys.argv[1:] or ["01", "02"]
+    which = sys.argv[1:] or ["01", "02", "03"]
     if "01" in which:
         save("01_explore_data.ipynb", nb01)
     if "02" in which:
         save("02_matching.ipynb", nb02)
+    if "03" in which:
+        save("03_prediction.ipynb", nb03)

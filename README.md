@@ -2,7 +2,7 @@
 
 **A bilingual (Italian / English) AI assistant for Italian public tenders, built on ANAC open data.**
 
-> Work in progress: data pipeline, data exploration and tender matching are done.
+> Work in progress: data pipeline, exploration, tender matching and discount/bidder prediction are done.
 
 Italian public bodies publish hundreds of thousands of tenders a year. Small companies struggle to find the right
 ones, judge whether they can win, and understand the rules. Gare Copilot will:
@@ -53,6 +53,21 @@ relevance from CPV codes the search never sees. Precision of the first 10 result
 
 Italian searches need no LLM call; English searches need one.
 
+**Discount and bidder prediction** (notebook 03): trained on 117,000 awarded competitive lots from 2024-2025,
+tested on 30,800 lots from 2026, using only information known when a tender is published.
+
+| Prediction | Baseline (sector + region) | Model |
+|---|---|---|
+| Winning discount, mean absolute error | 9.97 points | **9.18 points** |
+| Discount will be 0%? (AUC) | 0.83 | **0.91** |
+| Number of bidders, mean absolute error | 3.10 | **2.66** |
+| Only one bidder? (AUC) | 0.78 | **0.88** |
+| p10-p90 discount range contains the real value | - | **80%** (calibrated) |
+
+Hurdle model (P(0%) + discount when positive), quantile regression with conformal calibration, out-of-fold
+buyer history, time-based split. The award criterion was dropped because it's unknown for open tenders
+(train/serving skew), at a small cost in accuracy.
+
 ## Data pipeline
 
 ```
@@ -77,7 +92,7 @@ browser download (portal blocks scripts) ──► monthly CSV zips ──► st
 - [x] Step 1: data check, licences, gap report
 - [x] Step 2: data pipeline (`gare-data`), tests, notebook 01 (data exploration)
 - [x] Notebook 02: tender matching (Italian/English): BM25 vs multilingual embeddings vs hybrid, LLM query expansion, P@10 / nDCG@10
-- [ ] Notebook 03: discount and bidder prediction (LightGBM vs baselines, time-based split)
+- [x] Notebook 03: discount and bidder prediction (gradient boosting vs baselines, hurdle model, calibrated ranges)
 - [ ] Notebook 04: RAG over the procurement code with checked citations, bilingual
 - [ ] Notebook 05: agent (tools + read-only SQL), evaluation
 - [ ] Gradio app (IT/EN), Docker, demo

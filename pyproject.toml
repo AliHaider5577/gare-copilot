@@ -12,6 +12,8 @@ dependencies = [
   "requests",
   "tqdm",
   "matplotlib",
+  "scikit-learn>=1.4",
+  "joblib",
 ]
 
 [project.scripts]

@@ -137,3 +137,59 @@ vocabulary, BM25 supplies precision.
 
 Catering errors were half real (meal vouchers, "buoni pasto", are not catering) and half label noise (CPV 55300,
 general restaurant services). The 0.6 is honest; the true value is a bit higher.
+
+## Notebook 03: prediction
+
+### 24. Leakage: only what is known at publication
+Award value, offers received, max/min discount are known only after the award. Using them would make test scores
+look great and the app useless. Features: base value, type, procedure, award criterion, CPV, region, duration, lots,
+PNRR, month, and the buyer's PAST behaviour.
+
+### 25. Buyer history without cheating (out-of-fold target encoding)
+"This buyer usually gets 20% discounts" is a strong signal. But if a training row's own discount is part of its
+buyer's average, the model sees the answer. So training rows get averages computed on the other 4 of 5 folds; new
+tenders get the full training average. Small buyers are shrunk toward the global mean (2 tenders are weak evidence).
+
+### 26. Time split, not random split
+Train 2024-2025, test 2026: the way the model is used. A random split lets the same buyer and month appear on both
+sides and gives optimistic numbers.
+
+### 27. Hurdle model for the 0% spike
+A third of awards report exactly 0%. One regression would predict a blurred middle value, wrong for both groups.
+Model 1: probability of 0%. Model 2: discount when above 0 (as p10/p50/p90). The app shows both, which is more
+useful than one blended number.
+
+### 28. Quantile regression for an honest range
+Three models predict the 10th, 50th and 90th percentile. If the p10-p90 range contains the real discount ~80% of the
+time on 2026 tenders, the range is calibrated. We report the coverage instead of claiming it.
+
+### 29. Why scikit-learn HistGradientBoosting and not LightGBM / XGBoost
+Same family (gradient-boosted trees, histogram-based, native categories and missing values), fast on 100k+ rows,
+and no system library to install (LightGBM wheels on Apple Silicon often need `brew install libomp`). For this data
+size the difference in accuracy is small; the simpler install wins for a portfolio others should run.
+
+### 30. Baselines first
+Each model is compared to "median (or rate) of past tenders in the same CPV sector and region", with fallbacks for
+small groups. That's what a careful analyst does in Excel. A model that can't beat it doesn't ship.
+
+### 31. Train/serving skew (found in the first real run of notebook 03)
+The award criterion was the 5th most important feature. But it comes from the AWARD file: for open tenders, which
+the app predicts, it's always empty, and in training "empty" meant something (no-criterion awards had 0% discount
+65% of the time). The model would read every open tender as "probably 0%". Fix: train without it, measure the cost,
+ship that model. Rule: a feature must be available, with the same meaning, at prediction time.
+
+### 32. Conformal calibration of the range
+Quantile models trained on 2024-2025 covered 75% of 2026 discounts with their p10-p90 range, not 80%: the future
+shifted (mean discount fell from 14.7% to 12.7%). Fix: hold out the newest 15% of training as a calibration set,
+measure how far real values fall outside the range there, widen by that amount. Simple, no assumptions about the
+distribution, and the notebook reports the new coverage and the new width (wider = honest about uncertainty).
+First version kept the calibration months out of training for good: the bidder model got worse (MAE 2.37 -> 2.72)
+because it lost the months closest to 2026. Fix: measure the widening on the held-out months, then retrain every
+model on the full training period and keep the widening.
+
+### 33. Final prediction numbers, and what the criterion really cost
+After refitting on all of 2024-2025: discount MAE 9.18 (baseline 9.97), AUC for 0% 0.91 (baseline 0.83), bidders MAE
+2.66 (baseline 3.10), range coverage 79.6%. Bidders stayed worse than the first model (2.39), so that cost came from
+dropping the award criterion, not from calibration: the criterion (price only vs quality) really does affect how many
+companies bid. We pay it on purpose, because the app can't know the criterion for open tenders. If a future
+version reads it from the tender notice, it can come back.
