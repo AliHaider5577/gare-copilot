@@ -86,6 +86,20 @@ First run: 0.89 right article in the top 5, 10 "invented" citations in English. 
 the keyword search and the citation check, not from a bigger model (see LEARNING.md, 38-41).
 Known misses: "time between award and contract" retrieves art. 55 instead of art. 18 (stand-still, 32 days).
 
+**Agent** (notebook 05): Gemini chooses between four tools (tender search, prediction, law answers, read-only
+SQL) and Python runs them. 12 tasks x Italian and English = 24 runs; expected answers computed from the data with SQL.
+
+| | Italian | English |
+|---|---|---|
+| Tasks passed | 12 / 12 | 12 / 12 |
+| Right tools used | 100% | 100% |
+| Unsafe / off-topic requests refused | 2 / 2 | 2 / 2 |
+| Gemini calls and time per question (first run) | ~2, ~8 s | ~2, ~8 s |
+
+Agent SQL is checked in code with DuckDB's parser (one SELECT, only the ANAC tables, no file or network
+functions): DELETE, DROP, COPY, ATTACH, reading files and reading environment variables are all blocked. It's a
+small test set run once, so read it as a sanity check, not a benchmark.
+
 ## Data pipeline
 
 ```
@@ -112,7 +126,7 @@ browser download (portal blocks scripts) ──► monthly CSV zips ──► st
 - [x] Notebook 02: tender matching (Italian/English): BM25 vs multilingual embeddings vs hybrid, LLM query expansion, P@10 / nDCG@10
 - [x] Notebook 03: discount and bidder prediction (gradient boosting vs baselines, hurdle model, calibrated ranges)
 - [x] Notebook 04: RAG over the procurement code with checked citations, bilingual
-- [ ] Notebook 05: agent (tools + read-only SQL), evaluation
+- [x] Notebook 05: agent (tools + read-only SQL), evaluation
 - [ ] Gradio app (IT/EN), Docker, demo
 
 ## Data and licences

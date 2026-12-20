@@ -38,3 +38,27 @@ PROVINCE_TO_REGION = {p: r for r, provs in REGIONS.items() for p in provs}
 
 def region_of(provincia: str | None) -> str | None:
     return PROVINCE_TO_REGION.get((provincia or "").strip().upper())
+
+
+# English names and common spellings -> the region names used in the data (for the agent and the app)
+REGION_ALIASES = {
+    "LOMBARDY": "LOMBARDIA", "PIEDMONT": "PIEMONTE", "SICILY": "SICILIA", "SARDINIA": "SARDEGNA",
+    "TUSCANY": "TOSCANA", "APULIA": "PUGLIA", "AOSTA VALLEY": "VALLE D'AOSTA", "VALLE D AOSTA": "VALLE D'AOSTA",
+    "VALLE DAOSTA": "VALLE D'AOSTA", "TRENTINO": "TRENTINO-ALTO ADIGE", "TRENTINO ALTO ADIGE": "TRENTINO-ALTO ADIGE",
+    "TRENTINO-SOUTH TYROL": "TRENTINO-ALTO ADIGE", "TRENTINO SOUTH TYROL": "TRENTINO-ALTO ADIGE",
+    "SOUTH TYROL": "TRENTINO-ALTO ADIGE", "EMILIA ROMAGNA": "EMILIA-ROMAGNA", "FRIULI": "FRIULI-VENEZIA GIULIA",
+    "FRIULI VENEZIA GIULIA": "FRIULI-VENEZIA GIULIA", "FRIULI-VENEZIA-GIULIA": "FRIULI-VENEZIA GIULIA",
+}
+REGION_EN = {"LOMBARDIA": "LOMBARDY", "PIEMONTE": "PIEDMONT", "SICILIA": "SICILY", "SARDEGNA": "SARDINIA",
+             "TOSCANA": "TUSCANY", "PUGLIA": "APULIA", "VALLE D'AOSTA": "AOSTA VALLEY",
+             "TRENTINO-ALTO ADIGE": "TRENTINO"}
+
+
+def normalize_region(name: str | None) -> str | None:
+    """'Piedmont', 'piemonte', 'Emilia Romagna' -> the name used in the data ('PIEMONTE', 'EMILIA-ROMAGNA')."""
+    if not name:
+        return None
+    n = " ".join(name.strip().upper().replace("’", "'").split())
+    for prefix in ("REGIONE ", "REGION "):
+        n = n.removeprefix(prefix)
+    return REGION_ALIASES.get(n, n)

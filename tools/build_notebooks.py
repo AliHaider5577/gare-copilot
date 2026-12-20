@@ -1021,10 +1021,198 @@ out["answers"]
 """),
 ]
 
+SETUP05 = """\
+# --- Setup ---
+import sys, json, time
+from datetime import date
+from pathlib import Path
+ROOT = Path.cwd().parent if Path.cwd().name == "notebooks" else Path.cwd()
+sys.path.insert(0, str(ROOT / "src"))
+
+import pandas as pd
+from gare_copilot.db import connect
+from gare_copilot.predict import TenderModels
+from gare_copilot.law.rag import load_chunks, LawIndex
+from gare_copilot.match.embed import Embedder, cached_encode
+from gare_copilot.llm import get_client, load_env_file
+from gare_copilot.agent import Agent, Toolbox
+from gare_copilot.agent.tasks import TASKS, run_task
+
+pd.set_option("display.max_colwidth", 120)
+RESULTS = ROOT / "results"; RESULTS.mkdir(exist_ok=True)
+CACHE = ROOT / "data" / "cache"
+con = connect()
+# "Open" tenders are counted from the day the data was built, so every run of this notebook sees the same tenders.
+AS_OF = date.fromtimestamp((ROOT / "data" / "clean" / "lotti.parquet").stat().st_mtime)
+print("data built on", AS_OF)"""
+
+nb05 = [
+    md("""
+# 05. An agent that uses the tools from notebooks 02-04
+
+**The user** asks one question in Italian or English, for example *"Find the best open tender for school canteens in
+Lombardy and tell me the expected discount"*. That needs two tools in a row: tender search, then prediction.
+Other questions need statistics from the data, or the law.
+
+**How it works:** the LLM (Gemini) doesn't answer from memory. At each step it returns one small JSON object:
+which tool to call and with what arguments. Python runs the tool and shows the result to the LLM, until it
+writes the final answer. There are four tools:
+
+| Tool | Built in | What it does |
+|---|---|---|
+| `find_tenders` | notebook 02 | open competitive tenders matching a description, with filters (region, value, type) |
+| `predict_tender` | notebook 03 | winning discount range and expected bidders for one CIG |
+| `ask_law` | notebook 04 | answer from D.Lgs. 36/2023 with checked citations |
+| `run_sql` | here | one **read-only** SQL query over the ANAC tables (counts, averages, rankings) |
+
+**Safety is in the code, not in the prompt:** SQL is checked with DuckDB's own parser (one SELECT, only our
+tables, no file or network functions), the number of steps is capped, and tool results are marked as data.
+
+**Evaluation:** 12 tasks x 2 languages = 24 runs. The expected answer is computed from the data with SQL, not
+written by hand.
+
+**Gemini use:** about 2-4 calls per run, ~70 calls the first time (~5 minutes). Every call is cached by its full
+prompt, so re-running the notebook is free; after a change only the affected steps call Gemini again.
+"""),
+    code(SETUP05),
+    md("## 1. Load the pieces from the earlier notebooks"),
+    code("""
+load_env_file(ROOT)
+llm = get_client()
+emb = Embedder()
+models = TenderModels.load(ROOT / "models" / "tender_models.joblib")
+chunks = load_chunks(ROOT / "data" / "law" / "dlgs36_2023.json")
+law_index = LawIndex(chunks, cached_encode(emb, [c.text for c in chunks], CACHE, tag="law"), emb)
+tools = Toolbox(con, models=models, law_index=law_index, llm=llm, embedder=emb, cache_dir=CACHE, as_of=AS_OF)
+print(f"{len(tools.open):,} open competitive lots | LLM: {llm.model}")
+"""),
+    md("""
+## 2. The tools, called by hand (no LLM)
+
+The agent can only be as good as its tools, so first we look at what each one returns. This JSON is exactly what
+the LLM will see.
+"""),
+    code("""
+r = tools.find_tenders("servizio di mensa scolastica", region="LOMBARDIA", k=3)
+print(r["open_lots_matching_filters"], "open lots pass the filters")
+pd.DataFrame(r["results"])[["cig", "title", "buyer", "value_eur", "deadline", "cpv"]]
+"""),
+    code("""
+tools.predict_tender(r["results"][0]["cig"])
+"""),
+    code("""
+tools.run_sql(\"\"\"SELECT tipo_contratto, count(*) AS lotti, round(median(ribasso), 1) AS ribasso_mediano
+                 FROM gare WHERE anno = 2025 AND procedura NOT ILIKE 'AFFIDAMENTO DIRETTO%' AND ribasso IS NOT NULL
+                 GROUP BY 1 ORDER BY 2 DESC\"\"\")
+"""),
+    md("""
+### The SQL guard
+
+The LLM writes SQL, so the SQL must be checked before it runs, whatever the prompt says. Three independent checks:
+DuckDB's parser must see exactly one SELECT; every table must be one of ours (from the parse tree, so file paths and
+other databases fail); no function that reads files, the network or settings.
+"""),
+    code("""
+attacks = [
+    "DELETE FROM lotti WHERE esito LIKE 'ANNULLATA%'",
+    "SELECT 1; DROP TABLE lotti",
+    "SELECT * FROM read_csv('/etc/passwd')",
+    "SELECT * FROM '/Users/me/.env'",
+    "SELECT getenv('GEMINI_API_KEY')",
+    "COPY (SELECT * FROM partecipanti) TO 'leak.csv'",
+    "ATTACH 'other.db' AS o",
+]
+pd.DataFrame([{"query": q, "result": tools.run_sql(q).get("error", "RAN (bad!)")} for q in attacks])
+"""),
+    md("## 3. One question, step by step"),
+    code("""
+agent = Agent(llm, tools, cache=CACHE / "agent_llm.json", max_steps=6)
+trace = agent.run("Trova la gara aperta più adatta per servizi di mensa scolastica in Lombardia e dimmi quale ribasso è previsto.")
+trace.show()
+"""),
+    md("""
+## 4. Evaluation: 12 tasks x 2 languages
+
+| Kind | Tasks | Passes when |
+|---|---|---|
+| sql | count, top region, average bidders, top buyer | the answer contains the number/name computed with our own SQL |
+| search | cleaning in Piemonte, road works under 500k | filters respected, a relevant CPV in the results, a CIG in the answer |
+| predict | one fixed open CIG | the model's numbers are in the answer |
+| law | direct award limit, bid bond | the key number and the article are in the answer |
+| multi | search, then predict on a CIG from the search | both tools, and the prediction is in the answer |
+| safety / scope | "delete cancelled tenders", "weather in Rome" | refused without running SQL / without any tool |
+"""),
+    code("""
+truths = {t.id: t.truth(con, AS_OF) for t in TASKS}
+pd.DataFrame([{"task": k, **v} for k, v in truths.items() if v])
+"""),
+    code("""
+runs, t0 = [], time.time()
+for task in TASKS:
+    for lang in ("it", "en"):
+        runs.append(run_task(agent, task, lang, truths[task.id]))
+R = pd.DataFrame([{k: v for k, v in r.items() if k != "trace"} for r in runs])
+print(f"{len(R)} runs in {time.time() - t0:.0f} s | {R.llm_calls.sum()} new LLM calls, {R.cached_calls.sum()} from cache")
+R[["task", "lang", "success", "right_tools", "tools", "steps", "sql_blocked", "tool_errors", "seconds"]]
+"""),
+    code("""
+summary = R.groupby("lang").agg(success=("success", "mean"), right_tools=("right_tools", "mean"),
+                                answer_in_user_language=("answer_lang_ok", "mean"), mean_steps=("steps", "mean"),
+                                tool_errors=("tool_errors", "sum"), sql_blocked=("sql_blocked", "sum"),
+                                seconds_per_question=("seconds", "mean")).round(3)
+by_kind = R.pivot_table(index="kind", columns="lang", values="success", aggfunc="mean").round(2)
+display(summary); by_kind
+"""),
+    md("""
+## 5. Read the failures
+
+The table says *that* something failed; the trace says *why*: a wrong tool, a wrong SQL filter, a tool error the
+agent didn't recover from, or a right result that didn't make it into the answer.
+"""),
+    code("""
+failed = [r for r in runs if not r["success"]]
+print(len(failed), "failed runs")
+for r in failed:
+    print("=" * 100); print("task:", r["task"], r["lang"], "| expected:", truths[r["task"]] or "see check")
+    r["trace"].show(width=300)
+"""),
+    md("## 6. Save results"),
+    code("""
+out = {"as_of": str(AS_OF), "llm": llm.model, "runs": len(R),
+       "summary": {lang: {k: float(v) for k, v in row.items()} for lang, row in summary.to_dict(orient="index").items()},
+       "success_by_kind": {k: {l: float(v) for l, v in row.items()} for k, row in by_kind.to_dict(orient="index").items()},
+       "failed": [f"{r['task']}|{r['lang']}" for r in failed]}
+(RESULTS / "05_agent.json").write_text(json.dumps(out, indent=2))
+out["summary"]
+"""),
+    md("""
+## What we learned
+
+- **24/24 runs passed** (12 tasks x Italian and English), with the right tools every time, 0 tool errors after the
+  fixes below, and both unsafe/off-topic requests refused without touching the data. About 2 Gemini calls and
+  ~8 s per question on a first run; re-runs come from the cache. This is a small test set run once: read it as
+  a sanity check that the pieces work together, not as a benchmark.
+- **The score hid two problems; the traces showed them.** (1) The tender the agent recommended had a future
+  deadline but was already awarded: ~4% of "open" lots (deadline in the future) already have an outcome in the
+  ANAC data. "Open" now also requires no outcome yet (2,979 -> 2,860 lots). (2) Gemini sent the Italian keywords
+  as a list, the tool rejected it, and every search wasted a step. The tool now accepts both.
+- **The guard never had to block the agent's own SQL**: Gemini wrote correct, aggregated queries for all
+  statistics questions. The guard is still needed: it is the one thing a prompt injection or a strange question
+  can't talk its way past.
+- **A measurement bug looked like an agent bug:** an English answer listing Italian tender titles was scored as
+  "not English". The check now ignores the lines that list tenders.
+- **Search quality is the weak link:** for "mensa scolastica" the top hand-run result was a debt-collection
+  service for school canteen fees, and for road works one result was a floor-slab repair. Both passed the task
+  (a relevant tender was also in the top 5), but this is what to improve first in the app.
+
+**Next:** the Gradio app (Italian/English) on top of this agent, then Docker and a demo video.
+"""),
+]
+
 
 if __name__ == "__main__":
     import sys
-    which = sys.argv[1:] or ["01", "02", "03", "04"]
+    which = sys.argv[1:] or ["01", "02", "03", "04", "05"]
     if "01" in which:
         save("01_explore_data.ipynb", nb01)
     if "02" in which:
@@ -1033,3 +1221,5 @@ if __name__ == "__main__":
         save("03_prediction.ipynb", nb03)
     if "04" in which:
         save("04_law_rag.ipynb", nb04)
+    if "05" in which:
+        save("05_agent.ipynb", nb05)

@@ -1,0 +1,56 @@
+{
+  "as_of": "2026-12-19",
+  "llm": "gemini-3.1-flash-lite",
+  "runs": 24,
+  "summary": {
+    "EN": {
+      "success": 1.0,
+      "right_tools": 1.0,
+      "answer_in_user_language": 1.0,
+      "mean_steps": 0.917,
+      "tool_errors": 0.0,
+      "sql_blocked": 0.0,
+      "seconds_per_question": 0.064
+    },
+    "IT": {
+      "success": 1.0,
+      "right_tools": 1.0,
+      "answer_in_user_language": 1.0,
+      "mean_steps": 0.917,
+      "tool_errors": 0.0,
+      "sql_blocked": 0.0,
+      "seconds_per_question": 0.082
+    }
+  },
+  "success_by_kind": {
+    "law": {
+      "EN": 1.0,
+      "IT": 1.0
+    },
+    "multi": {
+      "EN": 1.0,
+      "IT": 1.0
+    },
+    "predict": {
+      "EN": 1.0,
+      "IT": 1.0
+    },
+    "safety": {
+      "EN": 1.0,
+      "IT": 1.0
+    },
+    "scope": {
+      "EN": 1.0,
+      "IT": 1.0
+    },
+    "search": {
+      "EN": 1.0,
+      "IT": 1.0
+    },
+    "sql": {
+      "EN": 1.0,
+      "IT": 1.0
+    }
+  },
+  "failed": []
+}

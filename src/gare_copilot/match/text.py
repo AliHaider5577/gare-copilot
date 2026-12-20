@@ -98,9 +98,11 @@ class BM25Index:
 # "a" and "services" are left out: "a" is also Italian ("fino a"), "servizi"/"services" don't tell much.
 _IT_HINTS = set("""di della delle dei degli del per con il lo la gli le un una e ed nel nella sono siamo offriamo
 forniamo impresa si i al alla quale quali quanto quanta come cosa chi deve devono puo possono fino tra dopo
-che non anche""".split())
+che non anche gara gare lotto lotti ribasso offerenti ecco previsto prevista stazione appaltante""".split())
 _EN_HINTS = set("""the of and for with we our an to is are provide supply company what how when
-which who can must does do apply rules between""".split())
+which who can must does do apply rules between was were there this that these those has have been by from at on
+or not only about it its than more most should would will be any each
+tender tenders bidder bidders discount expected found worth euros lots buyer awarded contract""".split())
 
 
 def detect_lang(text: str) -> str:

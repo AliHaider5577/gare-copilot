@@ -237,3 +237,25 @@ articles citing other decrees. It's now removed before keyword search, and Engli
 search on their Italian translation (Italian embeddings were stronger: 0.91 vs 0.83). English hit@5: 0.91 -> 0.97.
 Cached answers and translations were reused, so each fix cost only a few Gemini calls.
 
+## Notebook 05: the agent
+
+### 42. An agent is a loop, not a framework
+Each step the LLM returns one JSON object: a tool name and its arguments, or the final answer. Python runs the
+tool and adds the result to the prompt. About 60 lines, works with any LLM that returns JSON, and every step is
+in the trace. No LangChain needed to understand, test or debug it.
+
+### 43. Put safety in code, not in the prompt
+The prompt says "read-only", but the SQL is also checked before it runs: DuckDB's own parser must see one
+SELECT, every table must be one of ours (read from the parse tree, so a file path or another database fails),
+and functions that read files, the network or settings are blocked. A prompt can be talked around; this can't.
+
+### 44. A perfect score can hide real problems: read the traces
+24/24 passed, but the traces showed that the recommended tender was already awarded (about 4% of lots with a
+future deadline already have an outcome in ANAC data), and that every search wasted a step because the LLM sent
+keywords as a list. Both were fixed in the tools, not the prompt.
+
+### 45. Check the checker
+An English answer that listed Italian tender titles was scored "not English". The bug was in the evaluation,
+not the agent. Tests are code too, and they need their own tests (the fake-LLM tests run the scoring on real data
+before spending any Gemini calls).
+
