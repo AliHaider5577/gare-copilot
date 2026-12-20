@@ -8,8 +8,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install -e ".[dev]"
+          cache: pip
+      # no [ml] extra: tests never download the embedding model or PyTorch (they use keyword search and fakes)
+      - run: pip install -e ".[dev,app]"
       - name: Lint
-        run: ruff check src tests tools
+        run: ruff check src tests tools streamlit_app.py app.py
       - name: Tests
         run: pytest -q

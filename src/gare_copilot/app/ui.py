@@ -12,15 +12,36 @@ from __future__ import annotations
 
 import gradio as gr
 
-from .services import (CONTRACT_TYPES, EXAMPLES_EN, EXAMPLES_IT, REGION_CHOICES, VALUE_BANDS, Services, info_md, law_md,
-                       prediction_md, steps_md, t, tenders_table)
+from .services import (
+    CONTRACT_TYPES,
+    EXAMPLES_EN,
+    EXAMPLES_IT,
+    REGION_CHOICES,
+    VALUE_BANDS,
+    Services,
+    info_md,
+    law_md,
+    prediction_md,
+    steps_md,
+    t,
+    tenders_table,
+)
 
 ALL = "—"
+
+def resolve_lang(choice: str, text: str | None) -> str:
+    """'auto' = answer in the language the user wrote in."""
+    from ..match.text import detect_lang
+    if choice != "auto":
+        return choice
+    return detect_lang(text) if (text or "").strip() else "it"
+
 
 def build_ui(s: Services) -> gr.Blocks:
     with gr.Blocks(title="Gare Copilot") as demo:
         gr.Markdown("# Gare Copilot\nGare d'appalto pubbliche italiane · Italian public tenders")
-        lang = gr.Radio([("Italiano", "it"), ("English", "en")], value="it", label="Lingua delle risposte · Answer language")
+        lang = gr.Radio([("Auto (come la domanda · same as the question)", "auto"), ("Italiano", "it"), ("English", "en")],
+                        value="auto", label="Lingua delle risposte · Answer language")
         results_state = gr.State([])
 
         # ---------------------------------------------------------------- search
@@ -43,6 +64,7 @@ def build_ui(s: Services) -> gr.Blocks:
             pred = gr.Markdown()
 
         def on_search(d, reg, typ, bnd, lg):
+            lg = resolve_lang(lg, d)
             if not (d or "").strip():
                 return t("empty", lg), gr.update(visible=False), [], gr.update(choices=[], value=None), ""
             lo, hi = VALUE_BANDS.get(bnd, (None, None))
@@ -62,6 +84,7 @@ def build_ui(s: Services) -> gr.Blocks:
         desc.submit(on_search, [desc, region, ctype, band, lang], [status, table, results_state, cig, pred])
 
         def on_predict(c, lg):
+            lg = "it" if lg == "auto" else lg
             return prediction_md(s.predict(c), lg) if c else t("pick_cig", lg)
 
         pred_btn.click(on_predict, [cig, lang], pred)
@@ -77,6 +100,7 @@ def build_ui(s: Services) -> gr.Blocks:
             gr.Examples(EXAMPLES_IT + EXAMPLES_EN, inputs=msg)
 
         def on_ask(m, history, lg):
+            lg = resolve_lang(lg, m)
             history = list(history or [])
             if not (m or "").strip():
                 return history, "", ""
@@ -102,6 +126,7 @@ def build_ui(s: Services) -> gr.Blocks:
             law_out = gr.Markdown()
 
         def on_law(question, lg):
+            lg = resolve_lang(lg, question)
             if not (question or "").strip():
                 return t("empty", lg)
             if s.llm is None:

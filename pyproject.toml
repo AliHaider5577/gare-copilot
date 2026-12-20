@@ -23,7 +23,7 @@ gare-app = "gare_copilot.app.ui:main"
 [project.optional-dependencies]
 ml = ["sentence-transformers>=3", "torch>=2.2"]
 notebooks = ["jupyter", "ipykernel", "nbformat"]
-app = ["gradio>=5"]
+app = ["gradio>=5", "streamlit>=1.40", "huggingface_hub"]
 dev = ["pytest", "ruff"]
 
 [build-system]

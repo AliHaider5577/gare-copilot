@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..match.text import STOP_LAW, BM25Index, stem_law, detect_lang, rrf, top_k
+from ..match.text import STOP_LAW, BM25Index, detect_lang, rrf, stem_law, top_k
 
 _COMMA = re.compile(r"^(\d+(?:-[a-z]+)?)\.\s")
 

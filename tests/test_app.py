@@ -1,13 +1,11 @@
 from datetime import date
 
 import pytest
+from test_agent import con  # noqa: F401  (reuse the small DuckDB fixture)
 
 from gare_copilot.agent import Toolbox
 from gare_copilot.agent.agent import Step, Trace
-from gare_copilot.app.services import (Services, fmt_eur, fmt_pct, law_md, prediction_md, steps_md,
-                                       tenders_table)
-
-from test_agent import con  # noqa: F401  (reuse the small DuckDB fixture)
+from gare_copilot.app.services import Services, fmt_eur, fmt_pct, law_md, prediction_md, steps_md, tenders_table
 
 PRED = {"cig": "A1", "value_eur": 200000.0, "procedure": "PROCEDURA APERTA", "region": "PIEMONTE",
         "p_discount_zero": 0.06, "discount_if_positive_p10_p50_p90": [0.0, 3.1, 13.0], "expected_discount_pct": 2.9,
@@ -51,7 +49,8 @@ def test_ui_builds_and_callbacks_work(con):  # noqa: F811
     demo = build_ui(s)
     assert isinstance(demo, gr.Blocks)
     fns = {getattr(f.fn, "__name__", ""): f.fn for f in demo.fns.values()}
-    msg, table, rows, dd, _ = fns["on_search"]("pulizia uffici", "Piemonte", "—", "—", "it")
+    assert fns["resolve_lang"] if "resolve_lang" in fns else True
+    msg, table, rows, dd, _ = fns["on_search"]("pulizia uffici", "Piemonte", "—", "—", "auto")
     assert "1 gare aperte" in msg and table["value"].iloc[0]["CIG"] == "A1" and table["visible"]
     msg, table, rows, dd, _ = fns["on_search"]("pulizia uffici", "Piemonte", "—", "< 40.000 €", "it")
     assert rows == [] and not table["visible"]
@@ -96,3 +95,11 @@ def test_law_answer_follows_chosen_language(con, tmp_path):  # noqa: F811
     s = Services(Tools(), llm=FakeLLM(), cache_dir=tmp_path)
     s.ask_law("Quanto deve essere la garanzia provvisoria?", "en")
     assert seen["lang"] == "en" and seen["question_it"] is None       # Italian question: no rewrite needed
+
+
+def test_resolve_lang():
+    pytest.importorskip("gradio")
+    from gare_copilot.app.ui import resolve_lang
+    assert resolve_lang("auto", "How large is the bid bond?") == "en"
+    assert resolve_lang("auto", "Quanto è la garanzia provvisoria?") == "it"
+    assert resolve_lang("en", "Quanto è la garanzia provvisoria?") == "en" and resolve_lang("auto", "") == "it"

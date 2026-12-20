@@ -151,8 +151,8 @@ def test_every_province_has_a_region():
 
 
 def test_detect_lang_short_questions():
-    from gare_copilot.match.text import detect_lang
     from gare_copilot.law.questions import QUESTIONS
+    from gare_copilot.match.text import detect_lang
     for q in QUESTIONS:
         assert detect_lang(q.it) == "it", q.it
         assert detect_lang(q.en) == "en", q.en

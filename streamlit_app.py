@@ -45,9 +45,21 @@ with st.spinner("Carico i dati · Loading data (first start: about a minute)..."
     os.environ.setdefault("GARE_MODELS_DIR", str(base / "models"))
     os.environ.setdefault("GARE_OPEN_AS_OF", "data")
 
-from gare_copilot.app.services import (CONTRACT_TYPES, EXAMPLES_EN, EXAMPLES_IT, REGION_CHOICES,  # noqa: E402
-                                       VALUE_BANDS, info_md, law_md, load_services, prediction_md, steps_md, t,
-                                       tenders_table)
+from gare_copilot.app.services import (  # noqa: E402
+    CONTRACT_TYPES,
+    EXAMPLES_EN,
+    EXAMPLES_IT,
+    REGION_CHOICES,
+    VALUE_BANDS,
+    info_md,
+    law_md,
+    load_services,
+    prediction_md,
+    steps_md,
+    t,
+    tenders_table,
+)
+from gare_copilot.match.text import detect_lang  # noqa: E402
 
 ALL = "—"
 
@@ -64,8 +76,14 @@ with st.spinner("Carico modelli e indice · Loading models and index..."):
 st.title("🏛️ Gare Copilot")
 st.caption("Gare d'appalto pubbliche italiane · Italian public tenders · "
            f"{len(S.tools.open):,} gare aperte al {S.tools.as_of} · open tenders on {S.tools.as_of}")
-lg = st.radio("Lingua delle risposte · Answer language", ["it", "en"], horizontal=True,
-              format_func=lambda x: "Italiano" if x == "it" else "English")
+choice = st.radio("Lingua delle risposte · Answer language", ["auto", "it", "en"], horizontal=True,
+                  format_func={"auto": "Auto (come la domanda · same as the question)", "it": "Italiano",
+                               "en": "English"}.get)
+
+
+def lang_for(text: str | None) -> str:
+    """Auto: answer in the language the user wrote in. Otherwise the language they picked."""
+    return choice if choice != "auto" else (detect_lang(text) if (text or "").strip() else "it")
 
 tab_search, tab_ask, tab_law, tab_info = st.tabs(
     ["🔎 Cerca gare · Find tenders", "💬 Chiedi · Ask", "⚖️ Codice appalti · Law", "ℹ️ Info"])
@@ -82,14 +100,16 @@ with tab_search:
         band = c4.selectbox("Importo · Value", list(VALUE_BANDS))
         go = st.form_submit_button("Cerca · Search", type="primary")
     if go:
+        st.session_state["search_lang"] = lang_for(desc)
         if not desc.strip():
-            st.warning(t("empty", lg))
+            st.warning(t("empty", lang_for(desc)))
         else:
             ct = None if ctype == ALL else next(k for k, v in CONTRACT_TYPES.items() if ctype.startswith(v[0]))
             lo, hi = VALUE_BANDS[band]
             st.session_state["results"] = S.search(desc, None if region == ALL else region, ct, lo, hi)
             st.session_state.pop("prediction", None)
     res = st.session_state.get("results")
+    lg = st.session_state.get("search_lang", lang_for(desc))
     if res is not None:
         rows = res["results"]
         if not rows:
@@ -120,11 +140,12 @@ with tab_ask:
             st.markdown(m["content"])
     with st.form("ask_form", clear_on_submit=True):
         q = st.text_input("Fai una domanda · Ask a question",
-                          placeholder=(EXAMPLES_IT if lg == "it" else EXAMPLES_EN)[0])
+                          placeholder=(EXAMPLES_EN if choice == "en" else EXAMPLES_IT)[0])
         sent = st.form_submit_button("Invia · Send", type="primary")
     with st.expander("Esempi · Examples"):
         st.markdown("\n".join(f"- {e}" for e in EXAMPLES_IT + EXAMPLES_EN))
     if sent and q.strip():
+        lg = lang_for(q)
         history.append({"role": "user", "content": q})
         if S.agent is None:
             answer, steps = t("no_llm", lg), None
@@ -148,6 +169,7 @@ with tab_law:
                            placeholder="es. Quanto deve essere la garanzia provvisoria?")
         asked = st.form_submit_button("Rispondi · Answer", type="primary")
     if asked:
+        lg = lang_for(lq)
         if not lq.strip():
             st.warning(t("empty", lg))
         elif S.llm is None:

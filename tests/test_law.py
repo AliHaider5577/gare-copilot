@@ -25,7 +25,15 @@ def test_parse_article_one_drops_the_preamble():
 
 
 from gare_copilot.law.questions import QUESTIONS  # noqa: E402
-from gare_copilot.law.rag import Chunk, LawIndex, answer, chunk_article, key_found, split_commi, translate_query  # noqa: E402
+from gare_copilot.law.rag import (  # noqa: E402
+    Chunk,
+    LawIndex,
+    answer,
+    chunk_article,
+    key_found,
+    split_commi,
+    translate_query,
+)
 
 
 def test_split_commi_and_chunk_ids():

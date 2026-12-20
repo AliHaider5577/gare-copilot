@@ -1,156 +1,159 @@
 # Gare Copilot
 
-**A bilingual (Italian / English) AI assistant for Italian public tenders, built on ANAC open data.**
+**An Italian / English AI assistant for companies bidding on Italian public tenders, built on ANAC open data.**
 
-> Work in progress: data pipeline, exploration, tender matching and discount/bidder prediction are done.
+[![Live demo](https://img.shields.io/badge/Live_demo-gare--copilot.streamlit.app-FF4B4B?logo=streamlit&logoColor=white)](https://gare-copilot.streamlit.app/)
+[![tests](https://github.com/AliHaider5577/gare-copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/AliHaider5577/gare-copilot/actions/workflows/ci.yml)
+![Python 3.11](https://img.shields.io/badge/python-3.11-3776AB?logo=python&logoColor=white)
+[![Code: MIT](https://img.shields.io/badge/code-MIT-green)](LICENSE)
+[![Data: CC BY-SA 4.0](https://img.shields.io/badge/data-CC_BY--SA_4.0-lightgrey)](https://huggingface.co/datasets/AliHaider5577/gare-copilot-demo-data)
 
-Italian public bodies publish hundreds of thousands of tenders a year. Small companies struggle to find the right
-ones, judge whether they can win, and understand the rules. Gare Copilot will:
+Italian public bodies publish hundreds of thousands of tenders a year. A small company has three questions:
+*which tenders fit us, can we win, and what do the rules say?* Gare Copilot answers all three, in Italian or English:
 
-1. **Match** open tenders to a company profile, in Italian or English.
-2. **Estimate** the likely winning discount and number of bidders, learned from past awards, compared with baselines.
-3. **Explain the rules** with answers from the procurement code (D.Lgs. 36/2023), citing the article.
-4. **Answer open questions** with a tool-using agent over the data (read-only SQL).
+| | What it does | How |
+|---|---|---|
+| 🔎 **Find tenders** | Open tenders that match what a company does, with region, type and value filters | Keyword search (BM25) + local multilingual embeddings |
+| 📈 **Predict** | Winning discount (as a range) and number of competitors for a tender | Gradient boosting trained on 117,000 past awards, calibrated ranges |
+| ⚖️ **The law** | Answers from the procurement code (D.Lgs. 36/2023), citing the article and quoting the Italian text | Retrieval + Gemini, citations checked in code |
+| 💬 **Ask** | Any mix of the above, plus statistics on 3.9M tender lots | A tool-using agent with read-only SQL |
 
-Everything is measured, and it runs on an 8 GB MacBook with free tools.
+**Try it:** [gare-copilot.streamlit.app](https://gare-copilot.streamlit.app/) (it may take a minute to wake up).
 
-## Why this project
+![Search open tenders and predict the winning discount](docs/images/search_prediction.png)
 
-See [`docs/01_data_and_gap_report.md`](docs/01_data_and_gap_report.md). In short: the closest open-source tool
-(BandiRadar) matches tenders but can't predict discounts or bidders and gives only national statistics, because it
-uses ANAC's OCDS feed. ANAC's award files contain both the discount and the number of bidding companies, and the
-tender files contain the province, so we can do both.
+## Results
 
-## Quick start (macOS)
+Every part is measured against a baseline on held-out data. Full details and charts are in the [notebooks](notebooks/).
 
-```bash
-cd ~/Projects/gare-copilot
-conda create -n gare-copilot python=3.11 -y
-conda activate gare-copilot
-pip install -e ".[ml,notebooks,dev]"
-pytest -q                 # fast tests, no data needed
-
-# ANAC's portal blocks scripts, so the zips are downloaded in a browser, in 5 batches:
-open docs/download_links.html                    # click the links of one batch
-gare-data import ~/Downloads --delete-after      # convert that batch, delete its zips
-# ...repeat for each batch, then:
-gare-data build                                  # clean tables in data/clean/
-```
-
-Then open `notebooks/01_explore_data.ipynb` in VS Code with the `gare-copilot` kernel.
-
-## Results so far
-
-**Tender matching** (notebook 02): 40,000 competitive lots, 12 company profiles written in Italian and English,
-relevance from CPV codes the search never sees. Precision of the first 10 results:
+**Tender search** ([notebook 02](notebooks/02_matching.ipynb)). Precision of the first 10 results, 12 company
+profiles, relevance from sector codes the search never sees:
 
 | Method | Italian profile | English profile |
 |---|---|---|
 | Keywords (BM25) | 0.87 | 0.20 |
-| Multilingual embeddings (local, e5-small) | 0.84 | 0.51 |
-| Auto: Italian -> hybrid, English -> embeddings | 0.86 | 0.51 |
-| **Auto + one Gemini call to translate English into tender vocabulary** | **0.86** | **0.80** |
+| Multilingual embeddings (local) | 0.84 | 0.51 |
+| **Routed by language + one Gemini call to turn English into tender vocabulary** | **0.86** | **0.80** |
 
-Italian searches need no LLM call; English searches need one.
+**Discount and bidder prediction** ([notebook 03](notebooks/03_prediction.ipynb)). Trained on 2024-2025 awards,
+tested on 30,800 tenders from 2026, using only what is known when a tender is published:
 
-**Discount and bidder prediction** (notebook 03): trained on 117,000 awarded competitive lots from 2024-2025,
-tested on 30,800 lots from 2026, using only information known when a tender is published.
-
-| Prediction | Baseline (sector + region) | Model |
+| | Baseline (sector + region) | Model |
 |---|---|---|
 | Winning discount, mean absolute error | 9.97 points | **9.18 points** |
 | Discount will be 0%? (AUC) | 0.83 | **0.91** |
 | Number of bidders, mean absolute error | 3.10 | **2.66** |
 | Only one bidder? (AUC) | 0.78 | **0.88** |
-| p10-p90 discount range contains the real value | - | **80%** (calibrated) |
+| p10-p90 range contains the real discount | - | **80%** (calibrated) |
 
-Hurdle model (P(0%) + discount when positive), quantile regression with conformal calibration, out-of-fold
-buyer history, time-based split. The award criterion was dropped because it's unknown for open tenders
-(train/serving skew), at a small cost in accuracy.
-
-**Questions about the procurement code** (notebook 04): the full text of D.Lgs. 36/2023 from Normattiva
-(233 articles, 642 passages split by comma). 35 questions with checked answers plus 4 that the code can't answer,
-each asked in Italian and in English. Gemini answers only from the retrieved passages; citations are checked in code.
-
-| | Italian question | English question |
-|---|---|---|
-| Right article in the top 5 passages | 0.97 | 0.97 (after one Gemini call to translate into legal Italian) |
-| Answered when it should | 1.00 | 0.97 |
-| Cites the right article | 0.97 | 0.97 |
-| Key number or fact correct | 0.92 | 0.92 |
-| Answer in the user's language | 1.00 | 1.00 |
-| Refused the 4 questions the code can't answer | 4 / 4 | 4 / 4 |
-| Citations not found in the retrieved passages | 1 of 39 | 1 of 39 |
-
-First run: 0.89 right article in the top 5, 10 "invented" citations in English. Most of the gain came from fixing
-the keyword search and the citation check, not from a bigger model (see LEARNING.md, 38-41).
-Known misses: "time between award and contract" retrieves art. 55 instead of art. 18 (stand-still, 32 days).
-
-**Agent** (notebook 05): Gemini chooses between four tools (tender search, prediction, law answers, read-only
-SQL) and Python runs them. 12 tasks x Italian and English = 24 runs; expected answers computed from the data with SQL.
+**Procurement law Q&A** ([notebook 04](notebooks/04_law_rag.ipynb)). 35 questions with checked answers plus 4 that
+the code can't answer, each in Italian and English:
 
 | | Italian | English |
 |---|---|---|
-| Tasks passed | 12 / 12 | 12 / 12 |
-| Right tools used | 100% | 100% |
-| Unsafe / off-topic requests refused | 2 / 2 | 2 / 2 |
-| Gemini calls and time per question (first run) | ~2, ~8 s | ~2, ~8 s |
+| Right article in the top 5 passages | 0.97 | 0.97 |
+| Cites the right article | 0.97 | 0.97 |
+| Key number correct | 0.92 | 0.92 |
+| Refused questions the code can't answer | 4 / 4 | 4 / 4 |
 
-Agent SQL is checked in code with DuckDB's parser (one SELECT, only the ANAC tables, no file or network
-functions): DELETE, DROP, COPY, ATTACH, reading files and reading environment variables are all blocked. It's a
-small test set run once, so read it as a sanity check, not a benchmark.
+**Agent** ([notebook 05](notebooks/05_agent.ipynb)). 12 tasks in both languages, expected answers computed from the
+data with SQL: **24 / 24 passed**, right tools every time, both unsafe/off-topic requests refused, about 2 Gemini
+calls and 8 seconds per question. A small test set: a sanity check, not a benchmark.
 
-## Web app
+## How it works
+
+```mermaid
+flowchart LR
+    A[ANAC open data<br/>3.9M lots 2024-2026] -->|gare-data import / build| B[(DuckDB + Parquet)]
+    L[Normattiva<br/>D.Lgs. 36/2023] -->|gare-data law| R[Law passages<br/>by comma]
+    B --> S[Search<br/>BM25 + e5 embeddings]
+    B --> P[Prediction models<br/>scikit-learn]
+    R --> Q[Law RAG<br/>checked citations]
+    B --> SQL[Read-only SQL<br/>with a guard]
+    S & P & Q & SQL --> AG[Agent<br/>Gemini picks the tool]
+    S & P & Q & AG --> UI[Streamlit / Gradio app<br/>Italian or English]
+```
+
+Things worth noting, with the story behind each in [LEARNING.md](LEARNING.md):
+
+- **No leakage in predictions.** Features use only what is known at publication; buyer history is computed out of
+  fold; the split is by time (train on the past, test on 2026). The award criterion looked useful but isn't known
+  for open tenders, so it was dropped.
+- **Honest ranges.** A hurdle model handles the 0% discounts, and conformal calibration widens the p10-p90 range
+  until it holds 80% of real discounts on recent tenders.
+- **Citations checked in code, not trusted.** Every article the model cites must be one it was given; questions
+  outside the code must be refused.
+- **Safety in code, not in the prompt.** The agent's SQL is parsed by DuckDB before it runs: one SELECT, only the
+  ANAC tables, no file, network or settings functions. DELETE, DROP, COPY, ATTACH, file reads and reading the API key
+  are all blocked, and tests prove it.
+- **The LLM only where it's needed.** Italian search and all predictions need no LLM. Every LLM call is cached, and a
+  public demo has a daily cap.
+- **Privacy in the public demo.** The list of bidding companies (names, tax codes, some of them sole traders) is left
+  out of the published data.
+- **71 tests and CI**, including the app pages (run headless) and checks on real data before spending API calls.
+
+## Run it yourself
 
 ```bash
-pip install -e ".[ml,app]"
-python app.py            # or: gare-app   ->  http://127.0.0.1:7860
+git clone https://github.com/AliHaider5577/gare-copilot && cd gare-copilot
+conda create -n gare-copilot python=3.11 -y && conda activate gare-copilot
+pip install -e ".[ml,app,notebooks,dev]"
+pytest -q                                  # 71 tests, no data needed
 ```
 
-Four tabs, answers in Italian or English: **Find tenders** (search + filters, then a discount/bidder prediction for
-the chosen tender; no LLM needed), **Ask** (the notebook 05 agent, with its steps and SQL shown), **Procurement law**
-(answers with article citations and the Italian quote) and **Info** (data date, sources, licences, limits).
-Without a `GEMINI_API_KEY` the search tab still works fully. LLM questions are capped per day
-(`GARE_DAILY_LLM_QUESTIONS`, default 300) so a public demo can't use up one free key.
+**With the full data.** ANAC's portal blocks scripts, so the monthly files are downloaded in a browser:
 
-## Data pipeline
-
-```
-browser download (portal blocks scripts) ──► monthly CSV zips ──► stream CSV ──► Parquet (text columns)
-                                                         │                                │
-                                                    delete zip                            ▼
-                         DuckDB: keep newest version of each CIG/award, set types, 2024+ only
-                                                         │
-                                                         ▼
-                         data/clean/lotti.parquet · aggiudicazioni.parquet · partecipanti.parquet
+```bash
+open docs/download_links.html              # download one batch of zips
+gare-data import ~/Downloads --delete-after
+gare-data build                            # clean tables in data/clean/
+gare-data law                              # the procurement code from Normattiva
 ```
 
-- **Browser download:** the portal's web firewall rejects scripts ("Request Rejected"), so we don't scrape it; the
-  same open files are downloaded in a browser and `gare-data import` converts them.
-- **CSV, not OCDS JSON:** same fields, about 30x smaller (OCDS is ~3.2 GB per month).
-- **Never unzipped to disk:** the CSV is read in 16 MB blocks straight from the zip.
-- **Newest version wins:** a lot can appear in the yearly snapshot and again in later monthly updates.
-- **From 2024:** the new procurement code (D.Lgs. 36/2023) applies from July 2023.
+Then run notebooks 01-05 in order. For the LLM parts, put `GEMINI_API_KEY=...` in a `.env` file
+(free key from Google AI Studio). Other providers (Ollama, Anthropic, OpenAI) work too: set `GARE_COPILOT_LLM`.
 
-## Roadmap
+**The app.**
 
-- [x] Step 1: data check, licences, gap report
-- [x] Step 2: data pipeline (`gare-data`), tests, notebook 01 (data exploration)
-- [x] Notebook 02: tender matching (Italian/English): BM25 vs multilingual embeddings vs hybrid, LLM query expansion, P@10 / nDCG@10
-- [x] Notebook 03: discount and bidder prediction (gradient boosting vs baselines, hurdle model, calibrated ranges)
-- [x] Notebook 04: RAG over the procurement code with checked citations, bilingual
-- [x] Notebook 05: agent (tools + read-only SQL), evaluation
-- [x] Gradio app (IT/EN)
-- [ ] Docker, public demo, demo video
+```bash
+streamlit run streamlit_app.py             # the public demo's interface
+python app.py                              # or the Gradio version, http://127.0.0.1:7860
+gare-data demo && docker build -t gare-copilot .   # slim data (~170 MB) and a Docker image
+```
+
+## Repository
+
+```
+src/gare_copilot/
+  data/      ANAC download/import, cleaning into Parquet, slim demo build
+  match/     tender search: BM25, embeddings, hybrid, LLM query expansion, evaluation
+  predict/   features (no leakage), hurdle + quantile + Poisson models, baselines
+  law/       Normattiva downloader, chunking by comma, retrieval, answers with checked citations
+  agent/     tools, SQL guard, the agent loop, evaluation tasks
+  app/       shared app logic, Gradio interface
+notebooks/   01 data · 02 search · 03 prediction · 04 law · 05 agent (with outputs)
+tests/       71 tests, including the Streamlit and Gradio pages
+docs/        data and gap report, download links, screenshots
+```
+
+## Limits
+
+- Predictions are estimates from past awards, not guarantees. ANAC data can be late or incomplete.
+- Law answers are not legal advice. The Normattiva text is unofficial; the Gazzetta Ufficiale prevails.
+- The public demo uses a snapshot of the data, so it shows tenders open on the data date.
+- Search is the weakest part: some results share words with the description but not the meaning.
 
 ## Data and licences
 
-- Code: MIT.
-- Tender data: **ANAC, CC BY-SA 4.0**. Not stored in this repository; see [`data/README.md`](data/README.md).
-- Procurement code text (later step): **Normattiva**, CC BY 4.0 from 1 Jan 2026, credited to Presidenza del
-  Consiglio dei ministri and Istituto Poligrafico e Zecca dello Stato. Normattiva texts are not official; the
-  Gazzetta Ufficiale prevails.
+- **Code:** MIT.
+- **Tender data:** ANAC (Autorità Nazionale Anticorruzione), **CC BY-SA 4.0**. Not stored in this repository; the
+  slim demo copy is published, under the same licence, as the
+  [gare-copilot-demo-data](https://huggingface.co/datasets/AliHaider5577/gare-copilot-demo-data) dataset.
+- **Procurement code:** Normattiva open data, **CC BY 4.0**, credited to Presidenza del Consiglio dei ministri and
+  Istituto Poligrafico e Zecca dello Stato.
+- **LLM:** Google Gemini (free tier) for English search, law answers and the agent.
 
 ## Author
 
-Ali Haider, MSc Computer Engineering, University of Verona.
+**Ali Haider**, MSc Computer Engineering (Robotics and Smart Industry), University of Verona.
+[learnaiwithali.com](https://learnaiwithali.com) · [GitHub](https://github.com/AliHaider5577)

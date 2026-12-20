@@ -8,8 +8,8 @@ contains the right fact; we also record whether the expected tools were used.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Callable
 
 from ..db import COMPETITIVE
 from ..geo import REGION_EN, normalize_region

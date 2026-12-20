@@ -3,7 +3,6 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-
 from test_agent import con  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,3 +67,12 @@ def test_no_widget_key_reused_as_state(app):
     forms = set(re.findall(r'st\.form\("([^"]+)"', src))
     states = set(re.findall(r'session_state(?:\.get\(|\.setdefault\(|\[)"([^"]+)"', src))
     assert forms and not forms & states, forms & states
+
+
+def test_auto_language_follows_the_question(app):
+    ask_input = [w for w in app.text_input if "domanda" in w.label][0]
+    ask_input.input("How many open tenders are there in Piedmont?")
+    [b for b in app.button if "Invia" in b.label][0].click()
+    app.run()
+    assert not app.exception, app.exception
+    assert "not configured" in app.chat_message[-1].markdown[0].value     # English question -> English reply

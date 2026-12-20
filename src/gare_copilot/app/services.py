@@ -237,7 +237,7 @@ class Services:
             return self.tools.ask_law(question, question_it=q_it, lang=lang)   # answer in the chosen language
 
 
-def info_md(s: "Services") -> str:
+def info_md(s: Services) -> str:
     return f"""
 ### Gare Copilot
 
