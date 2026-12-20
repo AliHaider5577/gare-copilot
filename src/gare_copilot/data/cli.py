@@ -112,6 +112,15 @@ def cmd_build(args) -> None:
     print(f"\nClean tables in {CLEAN}")
 
 
+def cmd_demo(args) -> None:
+    from ..paths import DATA, MODELS
+    from .demo import build_demo
+    info = build_demo(args.out.expanduser(), DATA, MODELS)
+    for f, mb in info["files_mb"].items():
+        print(f"  {f:<55} {mb:>7} MB")
+    print(f"\nDemo data for {info['data_date']}: {info['total_mb']} MB in {args.out}")
+
+
 def main(argv=None) -> None:
     p = argparse.ArgumentParser(prog="gare-data", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -127,8 +136,11 @@ def main(argv=None) -> None:
     lw.add_argument("--pause", type=float, default=1.0, help="seconds between requests (be polite)")
     b = sub.add_parser("build")
     b.add_argument("--memory", default="3GB", help="DuckDB memory limit (default 3GB, fine on an 8 GB Mac)")
+    dm = sub.add_parser("demo", help="slim copy of data, models and caches for the public demo (Docker)")
+    dm.add_argument("--out", type=Path, default=Path("demo"), help="output folder (default ./demo)")
     args = p.parse_args(argv)
-    {"plan": cmd_plan, "fetch": cmd_fetch, "import": cmd_import, "build": cmd_build, "law": cmd_law}[args.cmd](args)
+    {"plan": cmd_plan, "fetch": cmd_fetch, "import": cmd_import, "build": cmd_build, "law": cmd_law,
+     "demo": cmd_demo}[args.cmd](args)
 
 
 if __name__ == "__main__":

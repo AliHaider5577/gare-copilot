@@ -1,0 +1,12 @@
+data/
+models/
+notebooks/
+results/
+docs/
+tests/
+tools/
+.git/
+.venv/
+.env
+**/__pycache__/
+**/.ipynb_checkpoints/

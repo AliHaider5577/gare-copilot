@@ -23,7 +23,7 @@ COMPETITIVE = "procedura NOT ILIKE 'AFFIDAMENTO DIRETTO%'"
 
 def connect(clean_dir: Path = CLEAN, memory_limit: str = "2GB") -> duckdb.DuckDBPyConnection:
     files = {name: clean_dir / f"{name}.parquet" for name in ("lotti", "aggiudicazioni", "partecipanti")}
-    missing = [str(p) for p in files.values() if not p.exists()]
+    missing = [str(p) for n, p in files.items() if not p.exists() and n != "partecipanti"]
     if missing:
         raise FileNotFoundError("Clean tables not found. Run `gare-data fetch` then `gare-data build`.\nMissing: "
                                 + ", ".join(missing))
@@ -31,6 +31,10 @@ def connect(clean_dir: Path = CLEAN, memory_limit: str = "2GB") -> duckdb.DuckDB
     con.execute(f"SET memory_limit='{memory_limit}'")
     con.execute("CREATE TABLE regioni (provincia VARCHAR, regione VARCHAR)")
     con.executemany("INSERT INTO regioni VALUES (?, ?)", list(PROVINCE_TO_REGION.items()))
+    if not files["partecipanti"].exists():   # the public demo leaves out bidder companies (names, tax codes)
+        con.execute("CREATE TABLE partecipanti (cig VARCHAR, ruolo VARCHAR, codice_fiscale VARCHAR, "
+                    "denominazione VARCHAR, tipo_soggetto VARCHAR)")
+        files.pop("partecipanti")
     for name, path in files.items():
         src = f"read_parquet('{path.as_posix()}')"
         if name == "lotti":

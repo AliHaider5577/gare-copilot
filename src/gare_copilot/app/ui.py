@@ -49,7 +49,7 @@ discount and the number of competitors, and answers questions on the procurement
 | | |
 |---|---|
 | Tender data | ANAC open data (dati.anticorruzione.it), CC BY-SA 4.0 · built on **{s.data_date}** · 2024 onwards |
-| Open tenders now | **{len(s.tools.open):,}** competitive lots (deadline not passed, no outcome yet) |
+| Open tenders | **{len(s.tools.open):,}** competitive lots open on **{s.tools.as_of}** (deadline not passed, no outcome yet) |
 | Law | D.Lgs. 36/2023 from Normattiva open data, CC BY 4.0 · unofficial text |
 | Search | BM25 + multilingual-e5-small (local) |
 | Predictions | scikit-learn gradient boosting, calibrated p10-p90 range (~80% coverage on 2026 tenders) |

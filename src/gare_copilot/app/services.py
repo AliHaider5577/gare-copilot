@@ -180,7 +180,7 @@ def load_services(root: Path | None = None) -> Services:
     from ..law.rag import LawIndex, load_chunks
     from ..llm import get_client, load_env_file
     from ..match.embed import Embedder, cached_encode
-    from ..paths import CLEAN, DATA, ROOT
+    from ..paths import CLEAN, DATA, MODELS, ROOT
     from ..predict import TenderModels
 
     root = root or ROOT
@@ -189,7 +189,7 @@ def load_services(root: Path | None = None) -> Services:
     cache.mkdir(parents=True, exist_ok=True)
     con = connect()
     emb = Embedder()
-    models_path = root / "models" / "tender_models.joblib"
+    models_path = MODELS / "tender_models.joblib"
     models = TenderModels.load(models_path) if models_path.exists() else None
     law_file = DATA / "law" / "dlgs36_2023.json"
     law_index = None
@@ -200,7 +200,12 @@ def load_services(root: Path | None = None) -> Services:
         llm = get_client()
     except ValueError:
         llm = None
-    tools = Toolbox(con, models=models, law_index=law_index, llm=llm, embedder=emb, cache_dir=cache)
+    info = CLEAN / "build_info.json"
+    built = (date.fromisoformat(json.loads(info.read_text())["data_date"]) if info.exists()
+             else date.fromtimestamp((CLEAN / "lotti.parquet").stat().st_mtime))
+    # A demo with a fixed data snapshot shows tenders open on the data date (otherwise the list empties over time);
+    # with fresh data, "open" means open today.
+    as_of = built if os.environ.get("GARE_OPEN_AS_OF") == "data" else date.today()
+    tools = Toolbox(con, models=models, law_index=law_index, llm=llm, embedder=emb, cache_dir=cache, as_of=as_of)
     agent = Agent(llm, tools, cache=cache / "agent_llm.json") if llm else None
-    built = date.fromtimestamp((CLEAN / "lotti.parquet").stat().st_mtime)
     return Services(tools, agent, llm, cache, built)

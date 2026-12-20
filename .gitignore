@@ -9,3 +9,7 @@ __pycache__/
 .ipynb_checkpoints/
 .DS_Store
 .env
+
+# slim demo data for Docker / Hugging Face (built with `gare-data demo`)
+demo/
+space/
