@@ -89,6 +89,20 @@ def load_chunks(path: Path, max_chars: int = 1500) -> list[Chunk]:
     return out
 
 
+def fuse_with_floor(rankings: list[np.ndarray], n: int, k: int) -> list[int]:
+    """Reciprocal rank fusion, but the FIRST result of every ranking is always kept.
+    Plain RRF can drop a passage that one method ranks first and the other doesn't rank at all: 1/61 loses to two
+    middling ranks (1/70 + 1/75). On the law that dropped art. 50, c. 1 (direct-award limits) for some wordings,
+    even though keyword search had it first."""
+    fused = [int(i) for i in top_k(rrf(rankings, n=n), k)]
+    keep = []
+    for r in rankings:
+        if len(r) and int(r[0]) not in keep:
+            keep.append(int(r[0]))
+    out = keep + [i for i in fused if i not in keep]
+    return out[:k]
+
+
 class LawIndex:
     def __init__(self, chunks: list[Chunk], vectors: np.ndarray | None = None, embedder=None):
         self.chunks, self.vectors, self.embedder = chunks, vectors, embedder
@@ -111,7 +125,7 @@ class LawIndex:
         if keyword_query:   # an Italian translation exists: search its meaning too (Italian dense is the stronger one)
             q_it = self.embedder.encode([keyword_query], kind="query")[0]
             rankings.append(top_k(self.vectors @ q_it, max(k, 50)))
-        return [self.chunks[i] for i in top_k(rrf(rankings, n=n), k)]
+        return [self.chunks[i] for i in fuse_with_floor(rankings, n, k)]
 
 
 # --------------------------------------------------------------------------- LLM steps

@@ -111,3 +111,14 @@ def test_law_tokenizer_keeps_procurement_terms():
     from gare_copilot.match.text import STOP_LAW, stem_law, tokenize
     assert tokenize("affidare direttamente", STOP_LAW, stem_law) == tokenize("affidamento diretto", STOP_LAW, stem_law)
     assert tokenize("affidamento diretto dei lavori") != tokenize("affidamento diretto dei lavori", STOP_LAW)
+
+
+def test_fusion_keeps_each_methods_top_hit():
+    import numpy as np
+
+    from gare_copilot.law.rag import fuse_with_floor
+    bm25 = np.array([7, 1, 2, 3, 4])          # keyword search: passage 7 first
+    dense = np.array([1, 2, 3, 4, 5])          # meaning search: never sees passage 7
+    out = fuse_with_floor([bm25, dense], n=10, k=3)
+    assert 7 in out and 1 in out and len(out) == 3
+    assert fuse_with_floor([np.array([1, 2]), np.array([1, 3])], n=5, k=2)[0] == 1
