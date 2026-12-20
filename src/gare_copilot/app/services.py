@@ -141,23 +141,32 @@ TOOL_NAMES = {"find_tenders": ("ricerca gare", "tender search"), "predict_tender
 
 
 def steps_md(trace, lang: str) -> str:
-    """The agent's steps, so a user can see where each number came from."""
+    """The agent's steps, so a user can see where each number came from. Blank lines between items: Markdown
+    would otherwise merge them into one paragraph."""
     it = lang == "it"
     if not trace.steps:
         return "_" + ("Nessuno strumento usato." if it else "No tools used.") + "_"
-    lines = []
+    blocks = []
     for i, s in enumerate(trace.steps, 1):
         name = TOOL_NAMES.get(s.tool, (s.tool, s.tool))[0 if it else 1]
-        lines.append(f"**{i}. {name}** `{json.dumps(s.args, ensure_ascii=False)[:300]}`")
+        lines = [f"**{i}. {name}**", f"`{json.dumps(s.args, ensure_ascii=False)[:300]}`"]
         obs = s.observation or {}
         if "error" in obs:
-            lines.append(f"   ⚠️ {obs['error']}")
+            lines.append(f"⚠️ {obs['error']}")
         elif s.tool == "run_sql":
-            lines.append(f"   {len(obs.get('rows', []))} {'righe' if it else 'rows'}: `{json.dumps(obs.get('rows', [])[:3], ensure_ascii=False)[:200]}`")
+            rows = obs.get("rows", [])
+            lines.append(f"→ {len(rows)} {'righe' if it else 'rows'}: `{json.dumps(rows[:3], ensure_ascii=False)[:200]}`")
         elif s.tool == "find_tenders":
-            lines.append("   " + ", ".join(r["cig"] for r in obs.get("results", [])))
-    lines.append(f"\n<small>{trace.llm_calls + trace.cached_calls} {'chiamate al modello' if it else 'model calls'} · {trace.seconds:.1f} s</small>")
-    return "\n".join(lines)
+            lines.append("→ " + ", ".join(r["cig"] for r in obs.get("results", [])))
+        elif s.tool == "predict_tender" and "expected_discount_pct" in obs:
+            lines.append(f"→ {'ribasso atteso' if it else 'expected discount'} {obs['expected_discount_pct']}%, "
+                         f"{'offerenti' if it else 'bidders'} {obs['expected_bidders']}")
+        elif s.tool == "ask_law" and obs.get("citations"):
+            lines.append("→ " + "; ".join(obs["citations"]))
+        blocks.append("  \n".join(lines))          # two spaces + newline = line break inside one block
+    calls = trace.llm_calls + trace.cached_calls
+    blocks.append(f"<small>{calls} {'chiamate al modello' if it else 'model calls'} · {trace.seconds:.1f} s</small>")
+    return "\n\n".join(blocks)
 
 
 @dataclass

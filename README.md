@@ -35,6 +35,8 @@ profiles, relevance from sector codes the search never sees:
 | Multilingual embeddings (local) | 0.84 | 0.51 |
 | **Routed by language + one Gemini call to turn English into tender vocabulary** | **0.86** | **0.80** |
 
+<img src="docs/images/search_precision.png" alt="Precision of the first 10 search results by method, Italian and English profiles" width="720">
+
 **Discount and bidder prediction** ([notebook 03](notebooks/03_prediction.ipynb)). Trained on 2024-2025 awards,
 tested on 30,800 tenders from 2026, using only what is known when a tender is published:
 
@@ -45,6 +47,8 @@ tested on 30,800 tenders from 2026, using only what is known when a tender is pu
 | Number of bidders, mean absolute error | 3.10 | **2.66** |
 | Only one bidder? (AUC) | 0.78 | **0.88** |
 | p10-p90 range contains the real discount | - | **80%** (calibrated) |
+
+<img src="docs/images/prediction.png" alt="Prediction errors and AUC compared with a sector and region baseline on 2026 tenders" width="720">
 
 **Procurement law Q&A** ([notebook 04](notebooks/04_law_rag.ipynb)). 35 questions with checked answers plus 4 that
 the code can't answer, each in Italian and English:
@@ -59,6 +63,8 @@ the code can't answer, each in Italian and English:
 **Agent** ([notebook 05](notebooks/05_agent.ipynb)). 12 tasks in both languages, expected answers computed from the
 data with SQL: **24 / 24 passed**, right tools every time, both unsafe/off-topic requests refused, about 2 Gemini
 calls and 8 seconds per question. A small test set: a sanity check, not a benchmark.
+
+<img src="docs/images/app_agent.webp" alt="The agent answering in English: best open school canteen tender in Lombardy and its expected discount" width="720">
 
 ## How it works
 
