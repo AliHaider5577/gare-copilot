@@ -8,6 +8,8 @@
 [![Code: MIT](https://img.shields.io/badge/code-MIT-green)](LICENSE)
 [![Data: CC BY-SA 4.0](https://img.shields.io/badge/data-CC_BY--SA_4.0-lightgrey)](https://huggingface.co/datasets/AliHaider5577/gare-copilot-demo-data)
 
+**Full write-up with results and FAQ:** [learnaiwithali.com/projects/gare-copilot](https://learnaiwithali.com/projects/gare-copilot/)
+
 Italian public bodies publish hundreds of thousands of tenders a year. A small company has three questions:
 *which tenders fit us, can we win, and what do the rules say?* Gare Copilot answers all three, in Italian or English:
 
