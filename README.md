@@ -100,6 +100,19 @@ Agent SQL is checked in code with DuckDB's parser (one SELECT, only the ANAC tab
 functions): DELETE, DROP, COPY, ATTACH, reading files and reading environment variables are all blocked. It's a
 small test set run once, so read it as a sanity check, not a benchmark.
 
+## Web app
+
+```bash
+pip install -e ".[ml,app]"
+python app.py            # or: gare-app   ->  http://127.0.0.1:7860
+```
+
+Four tabs, answers in Italian or English: **Find tenders** (search + filters, then a discount/bidder prediction for
+the chosen tender; no LLM needed), **Ask** (the notebook 05 agent, with its steps and SQL shown), **Procurement law**
+(answers with article citations and the Italian quote) and **Info** (data date, sources, licences, limits).
+Without a `GEMINI_API_KEY` the search tab still works fully. LLM questions are capped per day
+(`GARE_DAILY_LLM_QUESTIONS`, default 300) so a public demo can't use up one free key.
+
 ## Data pipeline
 
 ```
@@ -127,7 +140,8 @@ browser download (portal blocks scripts) ──► monthly CSV zips ──► st
 - [x] Notebook 03: discount and bidder prediction (gradient boosting vs baselines, hurdle model, calibrated ranges)
 - [x] Notebook 04: RAG over the procurement code with checked citations, bilingual
 - [x] Notebook 05: agent (tools + read-only SQL), evaluation
-- [ ] Gradio app (IT/EN), Docker, demo
+- [x] Gradio app (IT/EN)
+- [ ] Docker, public demo, demo video
 
 ## Data and licences
 

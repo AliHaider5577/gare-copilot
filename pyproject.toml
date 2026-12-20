@@ -18,10 +18,12 @@ dependencies = [
 
 [project.scripts]
 gare-data = "gare_copilot.data.cli:main"
+gare-app = "gare_copilot.app.ui:main"
 
 [project.optional-dependencies]
 ml = ["sentence-transformers>=3", "torch>=2.2"]
 notebooks = ["jupyter", "ipykernel", "nbformat"]
+app = ["gradio>=5"]
 dev = ["pytest", "ruff"]
 
 [build-system]
