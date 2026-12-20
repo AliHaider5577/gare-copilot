@@ -49,6 +49,8 @@ def test_build_demo(tmp_path, monkeypatch):
     assert "_source" not in cols and "id_aggiudicazione" not in str(
         duckdb.sql(f"DESCRIBE SELECT * FROM '{clean / 'aggiudicazioni.parquet'}'").fetchall())
     assert json.loads((clean / "build_info.json").read_text())["data_date"] == "2026-12-19"
+    card = (out / "README.md").read_text()
+    assert "2026-12-19" in card and "cc-by-sa-4.0" in card and "partecipanti" in card
     assert (out / "models" / "tender_models.joblib").exists() and (out / "data" / "cache" / "emb_open_abc.npy").exists()
 
     # the app's database works on the demo folder, with an empty partecipanti table

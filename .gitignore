@@ -13,3 +13,5 @@ __pycache__/
 # slim demo data for Docker / Hugging Face (built with `gare-data demo`)
 demo/
 space/
+demo_download/
+.streamlit/secrets.toml

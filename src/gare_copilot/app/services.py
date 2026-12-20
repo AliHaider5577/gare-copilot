@@ -35,6 +35,27 @@ T = {  # short UI texts in both languages
 }
 
 
+VALUE_BANDS = {  # simpler than two number boxes, and matches the thresholds companies think in
+    "—": (None, None),
+    "< 40.000 €": (None, 40_000),
+    "40.000 – 140.000 €": (40_000, 140_000),
+    "140.000 – 1.000.000 €": (140_000, 1_000_000),
+    "1 – 5,4 M €": (1_000_000, 5_382_000),
+    "> 5,4 M € (soglia UE · EU threshold)": (5_382_000, None),
+}
+
+EXAMPLES_IT = [
+    "Trova gare aperte per manutenzione del verde pubblico in Toscana e dimmi il ribasso previsto per la migliore.",
+    "Quanti lotti competitivi di lavori sono stati pubblicati in Puglia nel 2025?",
+    "Qual è la garanzia provvisoria richiesta per partecipare a una gara?",
+]
+EXAMPLES_EN = [
+    "Find open tenders for IT security services in Lombardy.",
+    "Which region had the most competitive tenders for cleaning services in 2025?",
+    "Can a contracting authority directly award a 100,000 euro services contract?",
+]
+
+
 def t(key: str, lang: str, **kw) -> str:
     return T[key][0 if lang == "it" else 1].format(**kw)
 
@@ -142,6 +163,8 @@ class Services:
     daily_limit: int = int(os.environ.get("GARE_DAILY_LLM_QUESTIONS", "300"))
     _used: dict = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
+    # One DuckDB connection is shared by every visitor; a connection must not run two queries at once.
+    db_lock: threading.RLock = field(default_factory=threading.RLock)
 
     def take_llm_quota(self) -> bool:
         """A public demo shares one free API key: cap the LLM questions per day so one visitor can't use it up."""
@@ -155,13 +178,23 @@ class Services:
 
     def search(self, description: str, region: str | None, contract_type: str | None,
                min_value: float | None, max_value: float | None, k: int = 10) -> dict:
-        res = self.tools.find_tenders(description, region=region or None, contract_type=contract_type or None,
-                                      min_value=min_value or None, max_value=max_value or None, k=k)
+        with self.db_lock:
+            res = self.tools.find_tenders(description, region=region or None, contract_type=contract_type or None,
+                                          min_value=min_value or None, max_value=max_value or None, k=k)
         corpus = self.tools.open
         pos = {c: i for i, c in enumerate(corpus.cig)}
         for r in res["results"]:
             r["why"] = self.tools.matcher.explain(description, pos[r["cig"]])[:6]
         return res
+
+    def predict(self, cig: str) -> dict:
+        with self.db_lock:
+            return self.tools.predict_tender(cig)
+
+    def ask(self, question: str, lang: str):
+        """Run the agent. The lock covers the whole run: its tools share the database connection."""
+        with self.db_lock:
+            return self.agent.run(question, lang=lang)
 
     def ask_law(self, question: str, lang: str) -> dict:
         from ..law.rag import translate_query
@@ -170,7 +203,34 @@ class Services:
         q_it = None
         if lang == "en":
             q_it = translate_query(self.llm, question, self.cache_dir / "law_translations.json" if self.cache_dir else None)
-        return self.tools.ask_law(question, question_it=q_it)
+        with self.db_lock:
+            return self.tools.ask_law(question, question_it=q_it)
+
+
+def info_md(s: "Services") -> str:
+    return f"""
+### Gare Copilot
+
+**IT:** assistente per le imprese che partecipano agli appalti pubblici italiani: trova gare aperte, stima il ribasso
+vincente e il numero di concorrenti, risponde sul Codice dei contratti con le citazioni degli articoli.
+
+**EN:** an assistant for companies bidding on Italian public tenders: it finds open tenders, estimates the winning
+discount and the number of competitors, and answers questions on the procurement code with article citations.
+
+| | |
+|---|---|
+| Tender data | ANAC open data (dati.anticorruzione.it), CC BY-SA 4.0 · built on **{s.data_date}** · 2024 onwards |
+| Open tenders | **{len(s.tools.open):,}** competitive lots open on **{s.tools.as_of}** (deadline not passed, no outcome yet) |
+| Law | D.Lgs. 36/2023 from Normattiva open data, CC BY 4.0 · unofficial text |
+| Search | BM25 + multilingual-e5-small (local) |
+| Predictions | scikit-learn gradient boosting, calibrated p10-p90 range (~80% coverage on 2026 tenders) |
+| Language model | {getattr(s.llm, 'model', 'not configured')} · used only for the agent and the law tab |
+
+**Limits:** predictions are estimates, not guarantees · law answers are not legal advice · ANAC data can be incomplete
+or late (about 4% of lots with a future deadline were already awarded, so they are excluded).
+
+Code and evaluation: [github.com/AliHaider5577/gare-copilot](https://github.com/AliHaider5577/gare-copilot)
+"""
 
 
 def load_services(root: Path | None = None) -> Services:

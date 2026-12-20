@@ -1,0 +1,14 @@
+# For Streamlit Community Cloud (choose Python 3.11 in the app's advanced settings).
+# CPU-only PyTorch: much smaller than the default build with CUDA
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+sentence-transformers>=3
+duckdb>=1.1
+pyarrow
+pandas
+numpy>=2
+scikit-learn==1.9.1   # must match the version that trained models/tender_models.joblib
+joblib
+requests
+huggingface_hub
+streamlit>=1.40
