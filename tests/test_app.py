@@ -83,3 +83,16 @@ def test_english_search_uses_italian_keywords_once(con, tmp_path):  # noqa: F811
     assert llm.calls == 1                                      # second time from the cache, no quota used
     assert s.search("pulizia uffici", None, None, None, None)["keywords_it"] is None   # Italian: no LLM
     assert llm.calls == 1
+
+
+def test_law_answer_follows_chosen_language(con, tmp_path):  # noqa: F811
+    seen = {}
+
+    class Tools:
+        def ask_law(self, question, question_it=None, lang=None):
+            seen.update(question=question, question_it=question_it, lang=lang)
+            return {"answerable": True, "answer": "ok", "citations": [], "invalid_citations": [], "quote_it": ""}
+
+    s = Services(Tools(), llm=FakeLLM(), cache_dir=tmp_path)
+    s.ask_law("Quanto deve essere la garanzia provvisoria?", "en")
+    assert seen["lang"] == "en" and seen["question_it"] is None       # Italian question: no rewrite needed

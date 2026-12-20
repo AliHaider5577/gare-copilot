@@ -6,6 +6,7 @@ The formatting functions are plain Python (no Gradio), so they are unit-tested l
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 from dataclasses import dataclass, field
@@ -16,6 +17,7 @@ import pandas as pd
 
 from ..geo import REGIONS
 
+log = logging.getLogger("gare_copilot.app")
 REGION_CHOICES = sorted(REGIONS)
 CONTRACT_TYPES = {"LAVORI": ("Lavori", "Works"), "SERVIZI": ("Servizi", "Services"),
                   "FORNITURE": ("Forniture", "Supplies")}
@@ -210,7 +212,8 @@ class Services:
             if not self.take_llm_quota():
                 return None
             return expand_query(self.llm, description, cache)
-        except Exception:
+        except Exception as e:    # search still works (meaning only); the reason goes to the server log
+            log.warning("Italian keyword expansion failed: %s: %s", type(e).__name__, e)
             return None
 
     def predict(self, cig: str) -> dict:
@@ -226,11 +229,12 @@ class Services:
         from ..law.rag import translate_query
         if self.llm is None:
             return {"error": t("no_llm", lang)}
+        from ..match.text import detect_lang
         q_it = None
-        if lang == "en":
+        if detect_lang(question) == "en":     # the law is in Italian: search with an Italian rewrite
             q_it = translate_query(self.llm, question, self.cache_dir / "law_translations.json" if self.cache_dir else None)
         with self.db_lock:
-            return self.tools.ask_law(question, question_it=q_it)
+            return self.tools.ask_law(question, question_it=q_it, lang=lang)   # answer in the chosen language
 
 
 def info_md(s: "Services") -> str:

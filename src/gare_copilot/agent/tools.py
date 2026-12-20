@@ -189,15 +189,16 @@ class Toolbox:
         return out
 
     # ------------------------------------------------------------------ ask_law
-    def ask_law(self, question: str, question_it: str | None = None) -> dict:
+    def ask_law(self, question: str, question_it: str | None = None, lang: str | None = None) -> dict:
+        """lang: language of the ANSWER ("it"/"en"); default: the question's language. The search side always
+        follows the question: an English question searches with its Italian rewrite (question_it)."""
         from ..law.rag import answer
         if self.law_index is None or self.llm is None:
             return {"error": "law index or LLM not loaded"}
-        lang = detect_lang(question)
-        kw = question_it if lang == "en" else None
+        kw = question_it if detect_lang(question) == "en" else None
         ctx = self.law_index.search(question, "auto", k=5, keyword_query=kw)
         cache = self.cache_dir / "law_answers.json" if self.cache_dir else None
-        res = answer(self.llm, question, ctx, cache, lang=lang)
+        res = answer(self.llm, question, ctx, cache, lang=lang or detect_lang(question))
         if not res.get("ok"):
             return {"error": res.get("error", "LLM call failed")}
         return {"answerable": res["answerable"], "answer": res["answer"], "citations": res["citations"],
