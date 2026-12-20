@@ -24,6 +24,11 @@ T = {  # short UI texts in both languages
     "no_results": ("Nessuna gara aperta trovata con questi filtri.", "No open tenders found with these filters."),
     "found": ("{n} gare aperte rispettano i filtri; ecco le {k} più pertinenti.",
               "{n} open tenders pass the filters; here are the {k} most relevant."),
+    "keywords": ("Parole italiane usate per la ricerca: {kw}", "Italian words used for the search: {kw}"),
+    "weak": ("Poche parole in comune con i titoli delle gare: i risultati potrebbero essere poco pertinenti. "
+             "Prova a descrivere l'attività con parole italiane.",
+             "Few words in common with tender titles, so these results may not be relevant. "
+             "Try describing the business in Italian words."),
     "no_llm": ("Questa funzione usa un modello linguistico (Gemini) che non è configurato: imposta GEMINI_API_KEY.",
                "This feature needs a language model (Gemini), which is not configured: set GEMINI_API_KEY."),
     "limit": ("Limite giornaliero di domande raggiunto per questa demo. Riprova domani.",
@@ -178,14 +183,35 @@ class Services:
 
     def search(self, description: str, region: str | None, contract_type: str | None,
                min_value: float | None, max_value: float | None, k: int = 10) -> dict:
+        keywords = self.italian_keywords(description)
         with self.db_lock:
-            res = self.tools.find_tenders(description, region=region or None, contract_type=contract_type or None,
-                                          min_value=min_value or None, max_value=max_value or None, k=k)
+            res = self.tools.find_tenders(description, keywords_it=keywords, region=region or None,
+                                          contract_type=contract_type or None, min_value=min_value or None,
+                                          max_value=max_value or None, k=k)
         corpus = self.tools.open
         pos = {c: i for i, c in enumerate(corpus.cig)}
         for r in res["results"]:
-            r["why"] = self.tools.matcher.explain(description, pos[r["cig"]])[:6]
+            r["why"] = self.tools.matcher.explain(keywords or description, pos[r["cig"]])[:6]
+        res["keywords_it"] = keywords
         return res
+
+    def italian_keywords(self, description: str) -> str | None:
+        """English descriptions: one LLM call turns them into the words Italian tender titles use (notebook 02:
+        English precision@10 went from 0.51 to 0.80). Italian descriptions need no LLM. Cached, and skipped
+        (meaning-only search) if there's no LLM, the daily cap is reached, or the call fails."""
+        from ..match.expand import expand_query
+        from ..match.text import detect_lang
+        if self.llm is None or detect_lang(description) != "en":
+            return None
+        cache = self.cache_dir / "expansions.json" if self.cache_dir else None
+        try:
+            if cache and cache.exists() and f"{self.llm.provider}:{self.llm.model}|{description}" in json.loads(cache.read_text()):
+                return expand_query(self.llm, description, cache)        # cached: free, no quota used
+            if not self.take_llm_quota():
+                return None
+            return expand_query(self.llm, description, cache)
+        except Exception:
+            return None
 
     def predict(self, cig: str) -> dict:
         with self.db_lock:

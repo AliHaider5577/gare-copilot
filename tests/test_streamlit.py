@@ -45,3 +45,26 @@ def test_ask_without_llm(app):
     assert not app.exception, app.exception
     assert any("not configured" in m.markdown[0].value or "non è configurato" in m.markdown[0].value
                for m in app.chat_message)
+
+
+def test_law_tab_with_llm(app):
+    """Regression: a form key and a session_state key had the same name ("law") and the tab crashed."""
+    from gare_copilot.app import services
+    fake = services.load_services()
+    fake.llm = object()                               # "configured"; the toolbox has no law index -> error text
+    q = [w for w in app.text_input if "D.Lgs" in w.label][0]
+    q.input("Quanto deve essere la garanzia provvisoria?")
+    [b for b in app.button if "Rispondi" in b.label][0].click()
+    app.run()
+    assert not app.exception, app.exception
+    texts = [m.value for m in app.markdown] + [w.value for w in app.warning]
+    assert any("not loaded" in x or "⚠️" in x or "not configured" in x for x in texts), texts
+    fake.llm = None
+
+
+def test_no_widget_key_reused_as_state(app):
+    import re
+    src = (ROOT / "streamlit_app.py").read_text()
+    forms = set(re.findall(r'st\.form\("([^"]+)"', src))
+    states = set(re.findall(r'session_state(?:\.get\(|\.setdefault\(|\[)"([^"]+)"', src))
+    assert forms and not forms & states, forms & states

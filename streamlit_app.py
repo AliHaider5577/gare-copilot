@@ -72,7 +72,7 @@ tab_search, tab_ask, tab_law, tab_info = st.tabs(
 
 # ---------------------------------------------------------------- search (no LLM)
 with tab_search:
-    with st.form("search"):
+    with st.form("search_form"):
         c1, c2 = st.columns([3, 1])
         desc = c1.text_input("Cosa fa la tua impresa? · What does your company do?",
                              placeholder="es. pulizia di uffici e scuole · e.g. office and school cleaning")
@@ -96,7 +96,14 @@ with tab_search:
             st.info(t("no_results", lg))
         else:
             st.write(t("found", lg, n=res["open_lots_matching_filters"], k=len(rows)))
-            st.dataframe(tenders_table(rows, lg), hide_index=True, use_container_width=True)
+            if res.get("keywords_it"):
+                st.caption(t("keywords", lg, kw=res["keywords_it"]))
+            if not any(r["why"] for r in rows):
+                st.warning(t("weak", lg))
+            df = tenders_table(rows, lg)
+            df = df[[df.columns[i] for i in (0, 1, 4, 5, 3, 2, 6)]]   # CIG, title, value, deadline, region, buyer, words
+            st.dataframe(df, hide_index=True, use_container_width=True,
+                         column_config={df.columns[1]: st.column_config.TextColumn(width="large")})
             options = {f"{r['cig']} · {r['title'][:80]}": r["cig"] for r in rows}
             c5, c6 = st.columns([3, 1])
             pick = c5.selectbox("Gara · Tender (CIG)", list(options))
@@ -111,7 +118,7 @@ with tab_ask:
     for m in history:
         with st.chat_message(m["role"]):
             st.markdown(m["content"])
-    with st.form("ask", clear_on_submit=True):
+    with st.form("ask_form", clear_on_submit=True):
         q = st.text_input("Fai una domanda · Ask a question",
                           placeholder=(EXAMPLES_IT if lg == "it" else EXAMPLES_EN)[0])
         sent = st.form_submit_button("Invia · Send", type="primary")
@@ -136,7 +143,7 @@ with tab_ask:
 
 # ---------------------------------------------------------------- law (LLM)
 with tab_law:
-    with st.form("law"):
+    with st.form("law_form"):
         lq = st.text_input("Domanda sul D.Lgs. 36/2023 · Question about D.Lgs. 36/2023",
                            placeholder="es. Quanto deve essere la garanzia provvisoria?")
         asked = st.form_submit_button("Rispondi · Answer", type="primary")
@@ -149,9 +156,9 @@ with tab_law:
             st.warning(t("limit", lg))
         else:
             with st.spinner("..."):
-                st.session_state["law"] = law_md(S.ask_law(lq, lg), lg)
-    if st.session_state.get("law"):
-        st.markdown(st.session_state["law"], unsafe_allow_html=True)
+                st.session_state["law_answer"] = law_md(S.ask_law(lq, lg), lg)
+    if st.session_state.get("law_answer"):
+        st.markdown(st.session_state["law_answer"], unsafe_allow_html=True)
 
 with tab_info:
     st.markdown(info_md(S))

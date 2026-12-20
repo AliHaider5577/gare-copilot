@@ -50,6 +50,10 @@ def build_ui(s: Services) -> gr.Blocks:
             res = s.search(d, None if reg == ALL else reg, ct, lo, hi)
             rows = res["results"]
             msg = t("found", lg, n=res["open_lots_matching_filters"], k=len(rows)) if rows else t("no_results", lg)
+            if res.get("keywords_it"):
+                msg += "\n\n" + t("keywords", lg, kw=res["keywords_it"])
+            if rows and not any(r["why"] for r in rows):
+                msg += "\n\n⚠️ " + t("weak", lg)
             choices = [(f"{r['cig']} · {r['title'][:70]}", r["cig"]) for r in rows]
             return (msg, gr.update(value=tenders_table(rows, lg), visible=bool(rows)), rows,
                     gr.update(choices=choices, value=choices[0][1] if rows else None), "")

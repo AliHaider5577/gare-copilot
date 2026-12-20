@@ -59,3 +59,27 @@ def test_ui_builds_and_callbacks_work(con):  # noqa: F811
     hist, _, _ = fns["on_ask"]("Ciao", [], "en")
     assert "not configured" in hist[-1]["content"]
     assert "not configured" in fns["on_law"]("What is the bid bond?", "en")
+
+
+class FakeLLM:
+    provider, model = "fake", "fake"
+
+    def __init__(self):
+        self.calls = 0
+
+    def chat_json(self, prompt, schema=None, validate=None, **kw):
+        from gare_copilot.llm.client import LLMResult
+        self.calls += 1
+        return LLMResult({"keywords_it": ["pulizia", "uffici"]}, "", 0.0)
+
+
+def test_english_search_uses_italian_keywords_once(con, tmp_path):  # noqa: F811
+    llm = FakeLLM()
+    s = Services(Toolbox(con, as_of=date(2026, 12, 19)), llm=llm, cache_dir=tmp_path, daily_limit=5)
+    res = s.search("office cleaning services for public buildings", None, None, None, None)
+    assert res["keywords_it"] == "pulizia uffici" and res["results"][0]["cig"] == "A1"
+    assert "pulizia" in res["results"][0]["why"]
+    s.search("office cleaning services for public buildings", None, None, None, None)
+    assert llm.calls == 1                                      # second time from the cache, no quota used
+    assert s.search("pulizia uffici", None, None, None, None)["keywords_it"] is None   # Italian: no LLM
+    assert llm.calls == 1
