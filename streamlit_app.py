@@ -76,6 +76,7 @@ with st.spinner("Carico modelli e indice · Loading models and index..."):
 st.title("🏛️ Gare Copilot")
 st.caption("Gare d'appalto pubbliche italiane · Italian public tenders · "
            f"{len(S.tools.open):,} gare aperte al {S.tools.as_of} · open tenders on {S.tools.as_of}")
+st.caption("🤖 Assistente basato su intelligenza artificiale (Gemini): le risposte sono generate automaticamente e possono contenere errori. Verifica sempre sui documenti ufficiali. · AI assistant (Gemini): answers are generated automatically and may contain errors. Always check the official documents.")
 choice = st.radio("Lingua delle risposte · Answer language", ["auto", "it", "en"], horizontal=True,
                   format_func={"auto": "Auto (come la domanda · same as the question)", "it": "Italiano",
                                "en": "English"}.get)
