@@ -39,7 +39,7 @@ def resolve_lang(choice: str, text: str | None) -> str:
 
 def build_ui(s: Services) -> gr.Blocks:
     with gr.Blocks(title="Gare Copilot") as demo:
-        gr.Markdown("# Gare Copilot\nGare d'appalto pubbliche italiane · Italian public tenders")
+        gr.Markdown("# Gare Copilot\nGare d'appalto pubbliche italiane · Italian public tenders\n\n🤖 Assistente basato su intelligenza artificiale (Gemini): le risposte sono generate automaticamente e possono contenere errori. Verifica sempre sui documenti ufficiali. · AI assistant (Gemini): answers are generated automatically and may contain errors. Always check the official documents.")
         lang = gr.Radio([("Auto (come la domanda · same as the question)", "auto"), ("Italiano", "it"), ("English", "en")],
                         value="auto", label="Lingua delle risposte · Answer language")
         results_state = gr.State([])
